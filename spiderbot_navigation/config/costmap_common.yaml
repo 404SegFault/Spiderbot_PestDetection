@@ -1,0 +1,30 @@
+# Shared by the global and local costmaps (loaded into each namespace by navigation.launch).
+
+# JetHexa with its legs out: 387 x 356 mm (spiderbot.urdf.xacro), centred on base_footprint
+footprint: [[0.195, 0.18], [0.195, -0.18], [-0.195, -0.18], [-0.195, 0.18]]
+footprint_padding: 0.02
+robot_base_frame: base_footprint
+transform_tolerance: 0.5
+
+obstacle_layer:
+  observation_sources: scan
+  scan:
+    sensor_frame: laser_link
+    data_type: LaserScan
+    topic: scan
+    marking: true
+    clearing: true
+    # Beams that hit nothing come back as infinity (e.g. out through the access opening);
+    # they still clear the space they cross
+    inf_is_valid: true
+    obstacle_range: 3.0
+    raytrace_range: 6.0
+    # The scan plane is ~19 cm above the dirt, but it tilts with the body on bumps and can
+    # clip the ground a metre or so away. Hits below 10 cm (map frame, z = 0 at the start)
+    # are the ground, not obstacles.
+    min_obstacle_height: 0.10
+    max_obstacle_height: 0.60
+
+inflation_layer:
+  inflation_radius: 0.55
+  cost_scaling_factor: 5.0

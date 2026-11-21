@@ -1,0 +1,14 @@
+# Who drives: twist_mux forwards the highest-priority source that has sent a command in
+# the last `timeout` seconds to /cmd_vel. Manual driving (the phone page, Foxglove's
+# Teleop panel) always beats navigation; the inspector also pauses itself when it sees
+# manual commands.
+topics:
+  - name: teleop
+    topic: teleop/cmd_vel
+    timeout: 0.5
+    priority: 100
+  - name: navigation
+    topic: nav/cmd_vel
+    timeout: 0.5
+    priority: 10
+locks: []

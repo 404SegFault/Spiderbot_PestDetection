@@ -70,6 +70,7 @@
   <exec_depend>spiderbot_description</exec_depend>
   <exec_depend>spiderbot_mapping</exec_depend>
   <exec_depend>pest_detector</exec_depend>
+  <exec_depend>spiderbot_navigation</exec_depend>
   <exec_depend>python-yaml</exec_depend>
 
 

@@ -15,7 +15,7 @@ and `/moisture_map` for risk ratings.
 
 | Sign | How it's recognised |
 |---|---|
-| Termite mud tube | Thin, vertical, mud-brown line darker than the wall or pier around it, between the ground and 0.65 m up |
+| Termite mud tube | Thin, vertical, mud-brown line darker than the wall or pier around it, built up from the soil on an upright surface: its bottom end within 0.2 m of the ground, its top and bottom the same distance away, its middle 0.08-0.65 m up |
 | Rodent droppings | Cluster of 4+ small near-black specks, each clearly darker than the dirt around it |
 | Rodent burrow | Near-black ellipse on the ground, 2-7 times wider than tall |
 
@@ -27,6 +27,14 @@ The rules are deliberately simple and tuned on the simulated crawlspace
 - a mud smear is a blob, not a thin line;
 - pebbles are pale, not dark;
 - an old water stain is on the joists, out of view.
+
+The tube's 3D checks (in `pest_detector_node.py`) rule out the copper supply lines and other
+overhead pipes. Seen along their length, they look like thin brown vertical lines, but
+they're high up and recede from the camera. Heights are measured level, so the body tilting
+on bumps doesn't skew them. A tube must also measure at least 7 mm across (real tubes are
+pencil-width or more), because the edge of the mud smear seen at an angle makes a line only
+a few millimetres wide. And tubes are only judged when seen within 60 degrees of face-on,
+since at a grazing angle any mark on a wall looks thin.
 
 On real crawlspace images, a trained model would replace them. Anything with the same
 `detect(bgr_image) -> [Detection(label, score, box, point)]` interface plugs into
@@ -72,4 +80,6 @@ probe up to a sign to rate it properly; until then the report says "not measured
   alarms, decoys ignored, and how close the robot got to each sign.
 
 In the simulation test (a 12-stop inspection drive), it found all 10 detectable signs, with
-no false alarms and all 3 decoys ignored.
+no false alarms and all 3 decoys ignored. In a full autonomous inspection
+(`spiderbot_navigation`), which looks at everything from many more angles, the result was
+the same: 10 of 10, no false alarms, all decoys ignored.

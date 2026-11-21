@@ -1,8 +1,10 @@
 # spiderbot_teleop
 
-Drive the Spiderbot from a phone (or any browser): a web page with drive controls and
-the robot's live camera. It publishes `geometry_msgs/Twist` on `/cmd_vel`, so it drives the
-simulated robot now and the real one later.
+Drive the Spiderbot from a phone (or any browser): a web page with the robot's live
+camera and a **Manual | Auto** switch. In Manual you drive; in Auto the robot runs the
+autonomous inspection (`spiderbot_navigation`) by itself. Manual driving publishes
+`geometry_msgs/Twist` on `/teleop/cmd_vel`, which `twist_mux` passes to `/cmd_vel` ahead of
+navigation's commands, so it drives the simulated robot now and the real one later.
 
 ```bash
 roslaunch spiderbot_teleop web_teleop.launch     # rosbridge (port 9090) + the page (port 8080)
@@ -16,22 +18,33 @@ separately as well.
 
 | Control | Does |
 |---|---|
+| Manual \| Auto | **Manual**: you drive with the buttons below. **Auto**: start or resume the autonomous inspection (`/inspection/start`); the drive buttons are greyed out. Switching back to Manual pauses it (`/inspection/pause`) |
 | ▲ / ▼ | Walk forward / back (hold) |
 | ⟲ / ⟳ | Turn left / right on the spot (hold) |
 | ◀ side / side ▶ | Sidestep left / right (hold) |
 | Speed | Slow (0.06 m/s, 0.3 rad/s) or fast (0.15 m/s, 0.6 rad/s) |
 | Save report | Save the inspection report and maps on the VM (`/pest_detection/save_report`; just the maps via `/save_maps` if detection isn't running) |
 | Tap the picture | Switch between the detection view (signs boxed) and the plain camera |
-| STOP | Stop immediately |
+| STOP | Stop immediately. Always works; in Auto it pauses the inspection and switches to Manual |
+
+The switch follows the inspection: it goes back to Manual by itself when the inspection
+finishes or stops on an error, or if something else drives the robot (a Foxglove Teleop
+panel pauses it too). Switching to Auto again carries on from where it left off.
 
 The header shows the connection, the live moisture probe reading, the number of confirmed
-pest signs (and how many are high risk), and save confirmations.
+pest signs (and how many are high risk), the inspection's progress (what it's doing, and
+how much of the walls and floor the camera has seen), and notices: each newly confirmed
+sign is announced, and save confirmations. The readout on the right shows what the robot
+is being told to do, whether you or Auto is driving.
+
 Buttons can be combined (forward + turn walks an arc). On a computer the keyboard works
 too: arrows or WASD to drive, Q/E to sidestep, F for speed, Space to stop.
 
 The page sends commands 10 times a second while a button is held, and stop commands when
 it's released. The robot also stops by itself if commands stop arriving for 0.4 s, for
-example if the phone locks or the Wi-Fi drops.
+example if the phone locks or the Wi-Fi drops. Locking the phone or switching apps in Auto
+doesn't pause the inspection: the page only sends stop commands then if you were holding
+a drive button.
 
 ## How it works
 

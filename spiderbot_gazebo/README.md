@@ -99,7 +99,9 @@ simulator's `world` frame to them: `world -> map` when mapping (gmapping then pu
 
 Safety: the robot stops if no command arrives for 0.4 s, and won't walk toward anything
 `/scan` sees within 0.3 m in its direction of travel (it can still turn and back away).
-To drive it, see `spiderbot_teleop` or COMMANDS.md.
+To drive it, see `spiderbot_teleop` or COMMANDS.md. Manual commands go on
+`/teleop/cmd_vel` and navigation's on `/nav/cmd_vel`; `twist_mux` (started by this launch,
+from `spiderbot_navigation`) forwards one of them to `/cmd_vel`, manual first.
 
 CPU: on the 4-core VM, Gazebo uses about one core, plus about one more while the
 camera has subscribers (it renders on the CPU). The launch file lowers Gazebo's `/clock`

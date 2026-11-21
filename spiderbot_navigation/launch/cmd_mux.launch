@@ -1,0 +1,9 @@
+<launch>
+  <!-- Velocity command mux: /teleop/cmd_vel (phone, Foxglove Teleop) beats /nav/cmd_vel
+       (move_base); the winner goes out on /cmd_vel to the walker. Run it whenever the
+       robot runs, with or without navigation. -->
+  <node name="twist_mux" pkg="twist_mux" type="twist_mux">
+    <rosparam command="load" file="$(find spiderbot_navigation)/config/twist_mux.yaml"/>
+    <remap from="cmd_vel_out" to="cmd_vel"/>
+  </node>
+</launch>

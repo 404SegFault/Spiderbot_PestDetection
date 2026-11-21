@@ -1,0 +1,16 @@
+<launch>
+  <!-- Autonomous inspection: move_base on the SLAM map, plus the inspector that plans and
+       walks the inspection route (start it with Auto on the phone page or
+       `rosservice call /inspection/start`). Needs mapping (/map, TF map -> odom), /scan,
+       and cmd_mux.launch to get move_base's commands (/nav/cmd_vel) to the walker. -->
+  <node name="move_base" pkg="move_base" type="move_base" output="log">
+    <rosparam command="load" file="$(find spiderbot_navigation)/config/move_base.yaml"/>
+    <rosparam command="load" file="$(find spiderbot_navigation)/config/costmap_common.yaml" ns="global_costmap"/>
+    <rosparam command="load" file="$(find spiderbot_navigation)/config/costmap_common.yaml" ns="local_costmap"/>
+    <rosparam command="load" file="$(find spiderbot_navigation)/config/global_costmap.yaml"/>
+    <rosparam command="load" file="$(find spiderbot_navigation)/config/local_costmap.yaml"/>
+    <remap from="cmd_vel" to="nav/cmd_vel"/>
+  </node>
+
+  <node name="inspector" pkg="spiderbot_navigation" type="inspector.py" output="screen"/>
+</launch>

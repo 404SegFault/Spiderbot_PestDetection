@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>spiderbot_navigation</name>
+  <version>0.0.0</version>
+  <description>
+    Autonomous inspection for the Spiderbot: move_base navigation on the SLAM map, a
+    planner that picks where to stand and look so the camera covers every wall and the
+    floor, and an inspector node that walks that route, stops for pest signs and probes
+    the soil beside termite tubes. Also the command mux that lets manual driving always
+    override navigation. Robot-agnostic: needs /scan, /map, TF and a base driven by /cmd_vel.
+  </description>
+
+  <maintainer email="dmiu7957@todo.todo">dmiu7957</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <exec_depend>actionlib</exec_depend>
+  <exec_depend>actionlib_msgs</exec_depend>
+  <exec_depend>dwa_local_planner</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>global_planner</exec_depend>
+  <exec_depend>move_base</exec_depend>
+  <exec_depend>move_base_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>rospy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>twist_mux</exec_depend>
+  <exec_depend>vision_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>python-numpy</exec_depend>
+</package>

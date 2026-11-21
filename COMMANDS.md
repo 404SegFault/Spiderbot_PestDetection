@@ -4,6 +4,8 @@ Copy-paste commands for bringing the simulation up on the Ubuntu 18.04 / ROS Mel
 and viewing it in Foxglove on a Mac. Every "session" below is a separate SSH terminal
 from the Mac into the VM.
 
+What's built so far and what comes next: [jethexa-poc-plan.md](jethexa-poc-plan.md).
+
 Throughout: `<user>` is your VM login, `<vm-ip>` is the VM's address (`hostname -I` on
 the VM prints it), and the workspace is `~/spiderbot_ws` with this repo checked out at
 `~/spiderbot_ws/src/Spiderbot_PestDetection`.
@@ -78,6 +80,7 @@ Add these to the `roslaunch spiderbot_gazebo crawlspace.launch` line:
 | `robot:=false` | World only, no robot. |
 | `mapping:=false` | Don't build maps (no gmapping or moisture mapper). Mapping needs Gazebo's lidar, so it does nothing with `gazebo:=false`. |
 | `detection:=false` | Don't run pest detection. Detection needs mapping (it places signs on the map). |
+| `navigation:=false` | No autonomous inspection (no move_base or inspector); manual driving still works. Navigation needs mapping. |
 | `spawn_x:=... spawn_y:=... spawn_yaw:=...` | Start the robot somewhere else (default `-3.3 0 0`, by the access opening). |
 
 ### Robot model on its own (no Gazebo)
@@ -94,13 +97,16 @@ open it, and connect with `ssh -Y <user>@<vm-ip>`. The slider window then opens 
 
 ## 4. Drive the robot
 
-Velocity commands go on `/cmd_vel` (forward, sideways, turn). The robot walks over the
-bumps, stops by itself 0.4 s after commands stop, and won't walk into anything its lidar
-sees within 0.3 m in its direction of travel; back up or turn away to get going again.
+Manual velocity commands go on `/teleop/cmd_vel` (forward, sideways, turn) and always take
+priority over the autonomous inspection. The robot walks over the bumps, stops by itself
+0.4 s after commands stop, and won't walk into anything its lidar sees within 0.3 m in its
+direction of travel; back up or turn away to get going again.
 
 **From a phone:** open `http://<vm-ip>:8080/` in the phone's browser. The phone must be on
-the same network as the VM and able to reach its address. Hold the arrows to walk and turn,
-**side** to sidestep, **Speed** for slow/fast, **STOP** to stop. Landscape works best.
+the same network as the VM and able to reach its address. The page opens in **Manual**
+(the **Manual | Auto** switch above the right-hand buttons; Auto is section 5). Hold the
+arrows to walk and turn, **side** to sidestep, **Speed** for slow/fast, **STOP** to stop.
+Landscape works best.
 
 If the phone can't reach the VM directly (for example the VM is on the Mac's private
 "shared" network), forward both ports through the Mac instead. Open one SSH session like
@@ -114,12 +120,50 @@ Then open `http://<mac-ip>:8080/` on the phone; `ipconfig getifaddr en0` on the 
 prints `<mac-ip>`. Allow incoming connections if macOS asks.
 
 **From a computer:** the same page works in any browser, with the keyboard too (arrows or
-WASD, Q/E to sidestep, Space to stop). Or use Foxglove's **Teleop** panel on topic `/cmd_vel`
-with its publish rate set to 10 Hz; at lower rates the robot stops between messages.
+WASD, Q/E to sidestep, Space to stop). Or use Foxglove's **Teleop** panel on topic
+`/teleop/cmd_vel` with its publish rate set to 10 Hz; at lower rates the robot stops between
+messages.
 
-## 5. Inspect: maps, moisture and pest signs
+## 5. Autonomous inspection (Auto)
 
-Mapping and pest detection run automatically with the simulation. Drive around and:
+The phone page has a **Manual | Auto** switch. Switch it to **Auto** (or run
+`rosservice call /inspection/start`) and the robot inspects the crawlspace by itself:
+
+1. It plans a route from the floor plan built so far: spots to stand at and directions to
+   face, so that the camera sees every wall and pier from 0.7-1.6 m and the floor along
+   their base from 1 m or less. The open floor gets seen while it walks between spots.
+2. It walks the route. At each spot it looks for a second. When the camera sees a possible
+   pest sign it **stops until the sign is confirmed**; the phone announces it. For a
+   termite tube it then **walks the moisture probe up to the tube**, because the tube's
+   risk rating depends on the soil moisture there.
+3. It plans again for anything still unseen (the map fills in behind piers as it goes).
+4. It walks back to the entrance and **saves the report**, just like **Save report**.
+
+A full inspection of the simulated crawlspace takes about 15 minutes and 70 m of walking.
+
+The header shows what it's doing and how much of the walls and floor the camera has seen.
+In Auto the drive buttons are greyed out; when the inspection finishes the switch goes back
+to **Manual** by itself.
+
+**You can always take over.** Switching to **Manual** pauses the inspection and the drive
+buttons work again. **STOP** always works: it stops the robot, pauses the inspection and
+switches to Manual. Switch back to **Auto** to carry on from where the robot is; it skips
+whatever the camera saw while you drove. Auto after a finished inspection starts a new one.
+
+The robot must start just inside the access opening facing in (where the simulation
+spawns it): it treats anything more than 0.8 m behind its start as outside the crawlspace.
+
+In Foxglove (section 7), `/inspection/route` shows the spots still to visit and
+`/inspection/coverage` what the camera has seen. To send the robot somewhere without the
+inspection, use the 3D panel's **Publish** tool set to **Pose**: click a spot on the map
+and drag to set the direction. That publishes `/move_base_simple/goal`.
+
+Details and settings: `spiderbot_navigation/README.md`.
+
+## 6. Inspect: maps, moisture and pest signs
+
+Mapping and pest detection run automatically with the simulation. Drive around (or let
+Auto do it) and:
 
 - **gmapping** builds the floor plan from the lidar;
 - the **moisture probe** under the robot's nose fills in a moisture map where it walks;
@@ -152,7 +196,7 @@ Each save makes a new folder `~/spiderbot_maps/<date>_<time>/` on the VM contain
 `rosservice call /save_maps` saves just the maps. To copy everything to the Mac, run this on
 the Mac: `scp -r <user>@<vm-ip>:spiderbot_maps ~/Desktop/`
 
-## 6. View in Foxglove (Mac)
+## 7. View in Foxglove (Mac)
 
 1. Open Foxglove → **Open connection** → **Rosbridge** → `ws://<vm-ip>:9090`.
 2. Add a **3D** panel. In its settings:
@@ -169,6 +213,11 @@ the Mac: `scp -r <user>@<vm-ip>:spiderbot_maps ~/Desktop/`
        Turn it off to see the measured map.
      - `/pest_detection/signs`: confirmed pest signs: a disc (red = high risk, orange =
        medium) with a label naming the sign, its risk and the soil moisture.
+     - `/inspection/route`: during Auto, the spots still to visit (arrows show which way the
+       robot will look) joined in visiting order.
+     - `/inspection/coverage`: what the camera has seen. Set **Color mode** to **Costmap**
+       (blue = floor, red = walls). Turn `/moisture_map` off to see it clearly.
+     - `/move_base/GlobalPlanner/plan`: the path the robot is walking.
    - **Transforms:** switch **Labels** off to hide frame names; switch **Enable
      preloading** off to avoid the "At most ... transforms" error on long sessions.
 3. Add **Image** panels:
@@ -183,7 +232,7 @@ If `ws://<vm-ip>:9090` won't connect, tunnel the port through SSH instead. Open 
 session with `ssh -L 9090:localhost:9090 <user>@<vm-ip>`, then connect Foxglove to
 `ws://localhost:9090`.
 
-## 7. Check what's running (any extra session)
+## 8. Check what's running (any extra session)
 
 ```bash
 rosnode list
@@ -201,7 +250,14 @@ gz stats                                   # Gazebo speed: Factor near 1.00 mean
 | `/world_markers` | Crawlspace as Foxglove markers, one namespace per Gazebo model |
 | `/moisture_truth` | Ground-truth soil moisture map (answer key) |
 | `/robot_description` | Robot model (URDF) as a topic, for Foxglove |
-| `/cmd_vel` | Velocity commands in (forward, sideways, turn) |
+| `/teleop/cmd_vel` | Manual velocity commands in (phone page, Foxglove Teleop): forward, sideways, turn |
+| `/nav/cmd_vel` | Navigation's velocity commands (move_base) |
+| `/cmd_vel` | What the robot is told: manual commands if there are any, otherwise navigation's (`twist_mux`) |
+| `/inspection/start`, `/inspection/pause` (services) | Start or resume / pause the autonomous inspection |
+| `/inspection/status` | What the inspection is doing (JSON), as shown on the phone |
+| `/inspection/route` | Spots still to visit (markers) |
+| `/inspection/coverage` | What the camera has seen (grid: 30 floor, 90 walls) |
+| `/move_base_simple/goal` | Send the robot to a pose (Foxglove's Publish → Pose tool) |
 | `/odom` | Odometry: where the robot thinks it is, with realistic drift. Also TF `odom -> base_footprint`. |
 | `/ground_truth/odom` | Where the robot really is (simulation only, for checking and scoring) |
 | `/map` | Floor plan from gmapping SLAM |
@@ -211,6 +267,7 @@ gz stats                                   # Gazebo speed: Factor near 1.00 mean
 | `/pest_detection/image/compressed` | Camera view with detections boxed, about 3 Hz |
 | `/pest_detection/detections` | Per-frame detections (`vision_msgs/Detection2DArray`) |
 | `/pest_detection/signs` | Confirmed pest signs on the map (markers) |
+| `/pest_detection/findings` | Confirmed pest signs as JSON (type, risk, position, moisture) |
 | `/pest_detection/save_report` (service) | Save the maps plus `report.md` and `signs.json` |
 | `/joint_states` | Leg joint angles (walking animation) |
 | `/tf`, `/tf_static` | Coordinate frames: `world -> map -> odom -> base_footprint -> base_link -> ...` (`map -> odom` comes from SLAM; `world` is the simulator's frame, fixed to where the robot started) |
@@ -219,7 +276,7 @@ gz stats                                   # Gazebo speed: Factor near 1.00 mean
 | `/camera/depth/image_raw`, `/camera/depth/points` | Depth image (metres) and point cloud, 0.6-8 m |
 | `/camera/depth/image_raw_throttle` | 1 Hz depth copy for Foxglove |
 
-## 8. Shut down
+## 9. Shut down
 
 Press **Ctrl-C** in each session (Gazebo can take ~15 seconds to stop). Then make
 sure nothing was left behind, which would stop the next launch:
@@ -229,19 +286,23 @@ killall -9 gzserver gzclient 2>/dev/null
 rosclean purge -y     # deletes old ROS logs; run when it warns the log folder is over 1 GB
 ```
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `[gazebo-1] process has died ... exit code 255` | An old gzserver is still running. `killall -9 gzserver gzclient`, then launch again. |
 | `rosdep`: `Cannot locate rosdep definition for [...]` | `rosdep update --include-eol-distros`, then rerun `rosdep install`. |
-| Foxglove: "Check that the rosbridge WebSocket server at ws://localhost:9090 is reachable" | Use `ws://<vm-ip>:9090`, or the SSH tunnel in section 6. Check session 2 is still running. |
+| Foxglove: "Check that the rosbridge WebSocket server at ws://localhost:9090 is reachable" | Use `ws://<vm-ip>:9090`, or the SSH tunnel in section 7. Check session 2 is still running. |
 | Foxglove: only coordinate axes, no robot | Turn on `/robot_description` under **Topics**. Don't add it as a custom URDF layer: over rosbridge that gives "Invalid topic". |
 | Foxglove: "Failed to process all transforms on topic /tf" | 3D panel → **Transforms** → switch off **Enable preloading**, then reconnect. |
 | Foxglove, on `/scan`: "N Infinity invalid values detected" | Expected. Beams that hit nothing (for example out through the access opening) are reported as infinity, the ROS standard for "no return", and mapping uses them as free space. Set `/scan`'s **Color mode** to **Flat** to clear the warning. |
 | No camera images | Gazebo wasn't started under `xvfb-run`. Restart session 1 with the command in section 3. |
 | `ALSA lib ... error` lines from Gazebo | Harmless: the VM has no sound card. |
 | The robot won't walk forward | Its lidar sees something within 0.3 m in that direction (safety stop). Back up or turn away. |
+| Phone: "Auto isn't available" | Navigation isn't running: relaunch session 1 without `navigation:=false` (and with mapping). |
+| The switch jumps back to Manual with "Paused: manual driving took over" | Something else is publishing on `/teleop/cmd_vel` (a Foxglove Teleop panel, a leftover `rostopic pub`, another phone in Manual). `rostopic info /teleop/cmd_vel` lists the publishers. |
+| Auto stops for a moment by itself | It's checking a possible pest sign (the header says so); it carries on once the sign is confirmed or after 4 s. |
+| "Auto stopped: navigation keeps failing" | move_base couldn't reach four spots in a row. Drive the robot back into open space and switch to Auto to carry on. |
 | Phone page says "no connection to ws://...:9090" | Session 2 must be `web_teleop.launch` and still running. If the phone can't reach the VM, use the port forwarding in section 4. |
 | Camera view takes a while to appear | Normal the first time after launching (5-10 s while Gazebo sets up rendering). |
 | No `/map`, or the moisture map stays empty | Mapping needs the lidar, so Gazebo must be running (not `gazebo:=false`). The floor plan appears after the robot has moved about 10 cm. |
@@ -251,7 +312,7 @@ rosclean purge -y     # deletes old ROS logs; run when it warns the log folder i
 | Camera or robot motion very slow or frozen | Check Gazebo's speed with `gz stats` (Factor should be near 1.00). If it's far lower, something is starving the VM's CPU; restart the simulation. |
 | The first camera frame you grab looks out of date | Normal: Gazebo pauses cameras with no subscribers, so the first frame after subscribing is old. Later frames are live. |
 
-## 10. Changing the crawlspace
+## 11. Changing the crawlspace
 
 The world, its meshes, the moisture map and the answer key are generated. Edit the layout
 in `spiderbot_gazebo/scripts/generate_crawlspace.py`, then regenerate (works on the VM or the Mac,

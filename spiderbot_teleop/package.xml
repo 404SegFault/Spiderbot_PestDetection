@@ -4,8 +4,10 @@
   <version>0.0.0</version>
   <description>
     Phone/browser teleop for the Spiderbot: a web page with drive controls and the robot's
-    camera, talking to the robot through rosbridge. Publishes geometry_msgs/Twist on /cmd_vel,
-    so it drives the simulated or the real robot alike.
+    camera, talking to the robot through rosbridge, with a Manual | Auto switch. In Manual
+    it publishes geometry_msgs/Twist on /teleop/cmd_vel (which twist_mux forwards to
+    /cmd_vel ahead of navigation), so it drives the simulated or the real robot alike; in
+    Auto it starts the autonomous inspection, and switching back pauses it.
   </description>
 
   <maintainer email="dmiu7957@todo.todo">dmiu7957</maintainer>

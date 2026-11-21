@@ -1,88 +1,263 @@
-# JetHexa Spiderbot — Pest Detection PoC (Simulation) — Implementation Plan
+# Spiderbot Pest Detection: Proof-of-Concept Plan
 
-## 1. Context (read this before doing anything)
+*Updated 2026-11-16. This replaces the original plan of 2026-09-26, whose phases 0-3 are
+done (section 3). How to run everything: [COMMANDS.md](COMMANDS.md).*
 
-- **Hardware**: Hiwonder JetHexa hexapod (Jetson Nano onboard compute). Stock OS/stack: **Ubuntu 18.04 LTS + ROS1 Melodic**. This is NOT ROS2 — do not use `colcon`/`ament`/`rclpy`.
-- **Goal of this PoC**: prove out a pest-detection pipeline (camera → OpenCV/vision model → detection event → some robot reaction, e.g. stop/flag/point) **entirely in simulation**, before anything touches the physical hexapod.
-- **Dev machine**: macOS (Apple Silicon or Intel — confirm which). ROS1 Melodic + Gazebo do not run natively/reliably on macOS, so all ROS/Gazebo work happens **inside a Linux VM** (Ubuntu 18.04, e.g. via UTM/Parallels). Visualization/monitoring happens **from the Mac host** via **Foxglove Studio**, connecting to the VM over the network — not via RViz.
-- **Existing material**: We have a Hiwonder-provided tutorial (Python/OpenCV/ROS) with what's likely a `jethexa_*` set of ROS packages, including Gazebo world/launch files and a Gazebo model/URDF of the hexapod. **Do not rebuild the hexapod model or base gait control from scratch.** First priority is locating and reusing whatever `jethexa_description`, `jethexa_gazebo`, `jethexa_bringup`-style packages already exist in the provided material, and building the pest-detection layer on top of them.
-- **Operator background**: comfortable with ROS1 concepts (catkin, nodes/topics/services), has prior Gazebo + RViz + TurtleBot SLAM/camera-calibration experience from university, so no need to over-explain ROS basics — focus instructions on JetHexa/Gazebo/Foxglove specifics and any Melodic-era quirks.
+## 1. Context
 
-## 2. Success criteria for this PoC
+**What we're building.** A small walking robot that inspects the crawlspace under a house.
+It looks for termite mud tubes, rodent droppings and burrows, and measures soil moisture.
 
-1. Gazebo (9.x, matching Melodic) launches with the JetHexa model in a world containing at least one static "pest" object (e.g. a colored cube/sprite standing in for a bug).
-2. A ROS1 node subscribes to the robot's simulated camera topic and runs an OpenCV-based detector (start simple — colour/contour threshold is fine for PoC; leave a clean seam to swap in a trained model later) that publishes a detection message (bounding box + class + confidence) on a new topic, e.g. `/pest_detection/detections`.
-3. On a positive detection, some simple, observable robot reaction fires — for the PoC this can be as small as publishing to `/leg/cmd` to pause gait, or lighting up a marker in the sim — the point is proving the vision→action wiring, not sophisticated behavior.
-4. All of the above is visible live from the Mac via **Foxglove Studio**, connected to a bridge (`rosbridge_server` or `foxglove_bridge`) running inside the VM: camera feed, detection overlay/markers, and relevant topic list.
-5. The whole thing is reproducible from a clean VM with a documented `catkin_make`/`catkin build` + `roslaunch` sequence.
+**How it will be used (product vision):**
+1. The operator puts the robot at the crawlspace access opening, picks the building on
+   their phone and presses **Start inspection**. From then on the robot works by itself.
+2. **First visit to a building:** it maps the crawlspace and inspects it in the same pass,
+   then stores the map and the results.
+3. **Later visits:** it uses the stored map, walks the same route, and **flags anything new**
+   since the last inspection.
+4. Manual driving is only a fallback, for when the automation gets stuck.
+5. Later, results go to a database or cloud service (AWS or similar).
 
-## 3. Environment setup (do this first, verify each step)
+**Hardware.** The robot is a Hiwonder JetHexa hexapod. The PoC simulates the original
+JetHexa Ultimate kit:
+- YDLIDAR G4 lidar;
+- Astra-class depth camera;
+- Jetson Nano computer;
+- ROS 1 Melodic on Ubuntu 18.04.
 
-1. Confirm VM: Ubuntu 18.04 LTS, ROS1 Melodic desktop-full (`ros-melodic-desktop-full`), Gazebo 9 (installed via the ROS repo, **not** the OSRF repo, to keep versions aligned with Melodic).
-2. Set up a catkin workspace (e.g. `~/jethexa_ws/src`), and unpack/clone the Hiwonder tutorial's ROS packages into `src/`. Run `rosdep install` and `catkin_make` to confirm the stock packages build and their Gazebo demo launches before adding anything new.
-3. Install `rosbridge_server` (`ros-melodic-rosbridge-server`) or `foxglove_bridge` (may need to build from source on Melodic — check compatibility first, fall back to `rosbridge_server` if it's not available for Melodic) inside the VM.
-4. On the Mac: install Foxglove Studio (desktop app). Confirm VM networking mode (bridged/host-only) so the Mac can reach the VM's IP on the bridge port (default `9090` for rosbridge).
-5. Smoke test: launch the stock JetHexa Gazebo demo, start the bridge, connect Foxglove from the Mac, confirm you can see `/clock`, TF, and the simulated camera topic live. **Do not proceed to pest-detection work until this smoke test passes.**
+The robot we'll actually buy is the newer ROS 2 version (section 8). **Decision
+(2026-11-16): finish the whole PoC on ROS 1 with the older specs, then port.** The ROS 1
+pieces we use correspond one-for-one to the ones in the vendor's ROS 2 stack, so the
+port is a translation, not a redesign.
 
-## 4. Architecture (PoC scope)
+**Development setup.**
+- Code is edited on a Mac and pushed to GitHub.
+- A headless Ubuntu 18.04 VM (UTM, arm64, 4 CPUs, 3.8 GB) pulls it and runs the
+  simulation over SSH.
+- Visualisation is Foxglove on the Mac, through rosbridge. The robot is driven from a web
+  page on a phone.
+
+The whole PoC runs in simulation.
+
+## 2. Success criteria
+
+### Original criteria (September 2026): all met
+
+| # | Criterion | How it's met |
+|---|---|---|
+| 1 | Gazebo 9 world with the robot and pest objects | Crawlspace world, 8 x 6 m. It has 10 detectable pest signs, 3 decoys and an answer key. |
+| 2 | A detector node publishing detections | `pest_detector` on `/pest_detection/detections` (`vision_msgs`). Its rules sit behind a swappable `detect()` interface. |
+| 3 | A visible robot reaction to a detection | In Auto, the robot stops to confirm a sign and walks its moisture probe up to termite tubes. The phone announces each sign. |
+| 4 | Everything visible live in Foxglove | Over rosbridge: camera, detections, floor plan, moisture map, signs, the inspection route and what the camera has seen. |
+| 5 | Reproducible from a clean VM | [COMMANDS.md](COMMANDS.md) |
+
+### Added criteria (November 2026): the product flow, in simulation
+
+| # | Criterion |
+|---|---|
+| 6 | **One button.** **Start inspection** runs a full inspection with no driving. Manual driving is only needed to recover. |
+| 7 | **First visit.** The robot maps and inspects in one pass, then stores the building's map, entrance and inspection record. |
+| 8 | **Repeat visit.** It loads the building's map, works out where it is starting from the entrance, and inspects. |
+| 9 | **Flags changes** since the previous inspection: new and vanished signs, wetter areas, and layout changes such as new obstacles. These are shown on the phone and in the report. |
+| 10 | **Runs unattended.** It recovers from navigation trouble, finishes and saves even if the phone disconnects, and asks for help only when it's truly stuck. |
+| 11 | **Measured.** Every run is scored against the simulation's answer key and is reproducible on the VM. |
+
+## 3. Where we are
+
+| Package | What it does | Tested result (simulation) |
+|---|---|---|
+| `spiderbot_description` | Stand-in 18-joint robot model with lidar and depth camera. Dimensions are estimates. | |
+| `spiderbot_gazebo` | The crawlspace world, simulated walking, sensors, a simulated moisture probe, odometry with realistic drift, and the answer key | |
+| `spiderbot_teleop` | Phone page: live camera, Manual / Auto switch, inspection progress, sign announcements, Save report | All page controls checked in a browser |
+| `spiderbot_mapping` | gmapping floor plan, moisture map, saving maps | SLAM ended 0.06 m from the true position (odometry alone: 0.36 m). 98% of mapped wall cells within 5 cm of a real wall. Moisture within 1.8 points. |
+| `pest_detector` | Finds tubes, droppings and burrows. Confirms a sign after 3 sightings, rates its risk using moisture, and writes a report scored against the answer key. | 10 of 10 detectable signs found, no false alarms, all 3 decoys ignored |
+| `spiderbot_navigation` | Autonomous inspection: plans where the camera must look, drives there with move_base, stops for signs, probes tubes, returns and saves the report. Manual driving always overrides it. | One button press, nothing mapped beforehand: 12.8 min, 63 m walked, 98% of walls and 96% of floor seen, 10 of 10 signs |
+
+**Known issues:**
+- **Auto can stop with "navigation keeps failing".** move_base sometimes can't plan from
+  where the robot stands; the workaround is to drive it into open space and resume.
+  Seen once, early in a run.
+- **Some tube risk ratings are understated.** A tube can be rated MEDIUM where the answer
+  key says HIGH, because the rating averages soil moisture over 0.6 m and that takes in
+  drier soil.
+- **Autonomous inspection is untested on the VM.** So far it has only been tested in a
+  Docker copy of it.
+- **The detection rules only fit the simulation.** They're tuned to the simulated props;
+  real images will need a trained model.
+- **Damaged wood on the joists is never seen.** It's outside the camera's view by design.
+
+## 4. Architecture (current)
 
 ```
-[Gazebo sim: JetHexa model + world w/ pest object]
-        |
-        | /jethexa/camera/image_raw (sensor_msgs/Image)
-        v
-[pest_detector_node]  (new, Python, OpenCV)
-        |
-        | /pest_detection/detections (custom msg or vision_msgs/Detection2DArray)
-        | /pest_detection/annotated_image (sensor_msgs/Image, for Foxglove viewing)
-        v
-[reaction_node]  (new, minimal)
-        |
-        | /leg/cmd  or  /jethexa/... (whatever the stock control topic is)
-        v
-[Gazebo: hexapod pauses / reacts]
+Gazebo 9 crawlspace (headless, under Xvfb)
+ ├─ /scan (lidar) ──────────▶ gmapping ── /map ──▶ move_base, inspector, pest_detector
+ ├─ camera colour + depth ──▶ pest_detector ── detections ──▶ sign_mapper ── signs, findings ──▶ inspector, phone, report
+ ├─ /moisture (sim probe) ──▶ moisture_mapper ── /moisture_map ──▶ sign_mapper (risk ratings)
+ └─ /odom, TF ◀── sim_walker ◀── /cmd_vel ◀── twist_mux ◀── /teleop/cmd_vel  (phone, always wins)
+                                                         ◀── /nav/cmd_vel    (move_base ◀── inspector)
 
-        (bridge, sitting alongside, not in the data path)
-[rosbridge_server / foxglove_bridge] <---> Foxglove Studio (on Mac, over network)
+Phone page and Foxglove ◀──▶ rosbridge (port 9090); the phone page is served on port 8080
 ```
 
-New packages/nodes to create (keep separate from the vendor packages so upstream tutorial updates don't conflict):
+The behaviour lives in plain Python modules with no ROS dependency, which makes it
+easier to port: `coverage.py` (route planning) and `rules.py` (detection). The ROS nodes
+around them are thin.
 
-- `pest_detection_poc/` (new catkin package)
-  - `scripts/pest_detector_node.py`
-  - `scripts/reaction_node.py`
-  - `msg/Detection.msg` (skip if `vision_msgs` covers it — prefer reusing a standard message type over inventing one)
-  - `launch/pest_detection_sim.launch` — starts Gazebo (via the vendor's world), the bridge, and the two new nodes together
+## 5. Remaining PoC work
 
-## 5. Implementation phases
+### Phase 5: Auto first, and reliable
+- **Phone.** **Start inspection** becomes the main control. Manual driving moves behind a
+  "Take over" control, and STOP stays visible at all times.
+- **Fix "navigation keeps failing".** Find the cause first. Then add recovery: back up or
+  turn, re-plan, and skip the spot if it's unreachable. If the robot is still stuck, it
+  tells the phone and waits for help.
+- **Keep going without the phone.** The inspection carries on and saves if the connection
+  drops (Wi-Fi under a house will be patchy).
+- **Verify on the VM.** Commit, push and run the autonomous inspection there.
 
-**Phase 0 — Environment smoke test** (Section 3 above). Gate before anything else.
+*Done when:* three full simulated inspections in a row finish from one button press, with
+no help.
 
-**Phase 1 — Detection node, no reaction yet**
-- Subscribe to the sim camera topic, confirm frames arrive (log shape/rate).
-- Implement a deliberately simple detector first (e.g. HSV colour threshold + contour bounding box for a bright-coloured "pest" prop) — the goal is proving the pipeline, not detection accuracy.
-- Publish detections + an annotated debug image.
-- Verify in Foxglove: camera feed + annotated image + detection topic all visible and sane.
+### Phase 6: Buildings
+- **Choose a building.** On the phone, the operator chooses a building or creates a new one
+  before starting.
+- **Store records per building,** locally on the robot:
+  - the reference map (floor plan and moisture map);
+  - the entrance pose;
+  - every inspection (report, signs, maps).
 
-**Phase 2 — Reaction node**
-- Subscribe to detections, on a positive hit publish a simple command (pause/stop gait, or a Gazebo marker/light toggle — whichever is less friction given the stock control interface).
-- Verify the reaction is visible in Gazebo and reflected in Foxglove.
+  Plain files and JSON, laid out so that a database or AWS upload can be added later
+  without changing them.
+- **First visit.** Today's autonomous inspection, then save the result as the building's
+  reference.
 
-**Phase 3 — Launch file + repeatability**
-- Single `roslaunch` that brings up world + bridge + both nodes.
-- Document exact commands in a `README.md` in the new package, including the Foxglove connection URL/port.
+*Done when:* a first-visit inspection leaves a complete building record.
 
-**Phase 4 (stretch, only if time permits)** — swap the placeholder detector for a lightweight trained model (note: keep this behind a clean interface from Phase 1 so it's a drop-in swap, not a rewrite).
+### Phase 7: Repeat inspections
+- **Load the map.** Load the building's stored map (map_server) instead of mapping from
+  scratch.
+- **Find its position.** Locate the robot with AMCL, starting from the stored entrance pose.
+  Allow for the robot being put down slightly differently from last time.
+- **Plan up front.** Plan the camera coverage route on the full known map before setting
+  off.
 
-## 6. Explicit constraints / things to avoid
+*Done when:* a repeat inspection of an unchanged crawlspace finds the same signs with no
+help, after starting from a slightly different spot.
 
-- No ROS2 packages, `colcon`, or `rclpy` — this is a ROS1 Melodic project end to end for now.
-- Don't modify the vendor-provided JetHexa packages in place; build alongside them in a separate package so tutorial updates/re-syncs don't get clobbered.
-- Don't invest in RViz configs — Foxglove is the visualization target for this PoC.
-- Keep the detector swappable (Phase 4) rather than hard-coding the colour-threshold approach throughout the pipeline.
+### Phase 8: Flag changes
+- **Compare with the previous inspection:**
+  - new signs;
+  - signs that have gone;
+  - changed risk ratings;
+  - areas wetter than before;
+  - layout changes (obstacles that weren't there before, or are now missing).
+- **Show what's new.** The report and the phone show "new since last inspection".
+- **Test with a changed crawlspace.** Make a second version of the simulated crawlspace
+  with planted changes: an extra tube, a new burrow, a wetter patch, moved clutter. The
+  world generator script makes this straightforward. Its answer key lists the expected
+  changes.
 
-## 7. Open questions for whoever/whatever implements this to flag back
+*Done when:* every planted change is flagged, and nothing unchanged is.
 
-- Exact topic names/message types the vendor packages use for the camera and for gait/leg commands (inspect the tutorial package's launch/URDF files rather than guessing).
-- Whether `foxglove_bridge` has a working Melodic build, or whether `rosbridge_server` is the only realistic option — decide during Phase 0 and note it in the README.
-- What object to use as the simulated "pest" (simplest: a coloured primitive spawned in the Gazebo world) — confirm before Phase 1.
+### Phase 9 (optional): Detection improvements
+- **Rate tubes from the nearest moisture reading.** Use the reading closest to the tube
+  instead of the 0.6 m average, which fixes the understated risk ratings.
+- **Stretch goal from the original plan:** a trained detection model, behind the same
+  `detect()` interface.
+
+## 6. Decisions
+
+**Decided:**
+
+| Decision | Why |
+|---|---|
+| ROS 1 Melodic and the older specs for the whole PoC (2026-11-16) | Get the full flow working in simulation first. Hardware details will only be known once the robot arrives. |
+| Our own stand-in robot model and simulation | No vendor packages or hardware were available. They'll be replaced by the vendor's after the PoC. |
+| rosbridge for Foxglove and the phone page | foxglove_bridge isn't available for Melodic. The phone page also talks to rosbridge directly. |
+| Foxglove, not RViz | The VM is headless. Foxglove runs on the Mac. |
+| move_base plus our own coverage planner | No standard planner covers "the camera must see every wall from the right distance". |
+| A web page, not a phone app | Nothing to install, and it works on any phone. |
+
+**PoC defaults for open product questions.** These will be revisited when the robot arrives.
+
+| Question | PoC default |
+|---|---|
+| How does the robot know which building it's in? | The operator picks or creates it on the phone |
+| What counts as "new"? | Pest signs, soil moisture and layout changes |
+| Should the stored map update each visit? | No. The reference map stays fixed and every visit's map is stored alongside it. The reference is replaced only when the operator approves. |
+| Where are results stored? | Local files on the robot now; database or AWS after the PoC |
+
+## 7. Constraints
+
+- **Platform.** ROS 1 Melodic, Python 2.7, catkin and Gazebo 9 on Ubuntu 18.04. Melodic is
+  end-of-life, so use `rosdep update --include-eol-distros`.
+- **Headless VM.** Anything that needs a display runs under Xvfb. Foxglove can't read ROS
+  parameters over rosbridge, so anything it needs is published as a topic.
+- **Fit the VM's resources.** Test with the VM's limits: 4 CPUs and about 3.6 GB in Docker.
+- **Keep it portable to ROS 2:**
+  - standard message types;
+  - behaviour in plain Python modules, separate from the ROS wrappers;
+  - the topic names a real robot uses (`/cmd_vel`, `/scan`, `/odom`).
+- **Build alongside the vendor's packages.** Once we use them, add our own packages next
+  to them and never edit theirs in place, so vendor updates don't clobber our changes.
+
+## 8. After the PoC: moving to the ROS 2 JetHexa
+
+These are notes from Hiwonder's
+[JetHexa wiki](https://wiki.hiwonder.com/projects/JetHexa/en/latest/docs/1.%20JetHexa%20User%20Manual.html)
+(read 2026-11-16, chapters 1, 2, 5 and 10). Check them against the real robot.
+
+**The robot:**
+- Ubuntu 22.04 with ROS 2 Humble. Humble's support ends in May 2027, so check Hiwonder's
+  plans for Jazzy.
+- A Jetson Orin Nano (Super) or Orin NX, plus an STM32 board that runs the servos and gaits.
+- The Ultimate kit has an RPLIDAR C1 lidar, an Aurora930 Pro depth camera (said to work
+  from 0.3 m, which is closer than the Astra's 0.6 m), an IMU and a wireless controller.
+- **There's no moisture sensor.** We have to choose one, mount it and connect it to ROS.
+
+**Their software:**
+- Mapping with slam_toolbox; maps saved with `map_saver`.
+- AMCL to locate the robot on a saved map.
+- Nav2 for navigation (DWA or TEB), including waypoint following.
+- Frames: `map`, `odom`, `base_footprint`, `base_link`, `laser_link`.
+
+**How our pieces carry over:**
+
+| Ours (ROS 1) | Theirs (ROS 2) |
+|---|---|
+| gmapping | slam_toolbox |
+| map_server + AMCL | Nav2's map server + AMCL |
+| move_base | Nav2 |
+| Coverage planner | Unchanged |
+| Inspector, detector, moisture mapping, phone page | Reworked for rclpy and Nav2; the logic is unchanged |
+| Our robot model and simulated robot | Replaced by theirs |
+| Crawlspace world | Moves into their Gazebo setup |
+
+**Driving.** Their Python gait controller sets the gait (ripple or tripod), stride (up to
+65 mm), body height, direction and turn rate. The velocity topic that Nav2 drives isn't
+documented. Walking speed isn't stated either: the app's modes use up to 0.1 m/s, where our
+simulation assumes 0.15 m/s.
+
+**Their simulation:**
+- **It won't run on the Mac.** It comes as an x86 VMware image, which won't run on the
+  Apple Silicon Mac. The `simulations` source package could be built in an arm64 Ubuntu
+  22.04 VM instead.
+- **The model may not be the JetHexa.** It's named `rospider` and includes an arm, so it
+  may come from a related product.
+- **It's only a model viewer with keyboard driving.** Our crawlspace world stays the test
+  setup.
+
+**To find out once the robot arrives:**
+- the drive topic and message type;
+- the odometry, lidar and camera topics;
+- their Gazebo version;
+- whether their app's startup service has to be stopped to run our stack;
+- the real walking speed;
+- the Wi-Fi range under a house.
+
+**Other work after the PoC:**
+- tests in a real crawlspace;
+- moisture sensor hardware;
+- a detection model trained on real images;
+- database or cloud storage;
+- the report format for customers.

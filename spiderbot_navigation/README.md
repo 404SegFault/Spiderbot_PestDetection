@@ -1,0 +1,124 @@
+# spiderbot_navigation
+
+Autonomous inspection: switch the phone page to **Auto** and the Spiderbot inspects the
+crawlspace by itself, then walks back to the entrance and saves the report. Manual
+driving always overrides it. `crawlspace.launch` in `spiderbot_gazebo` starts all of this
+by default (`navigation:=false` turns it off; manual driving still works).
+
+```bash
+rosservice call /inspection/start    # same as switching the phone page to Auto
+rosservice call /inspection/pause    # same as switching it back to Manual
+```
+
+## What Auto does
+
+1. **Plans a route from the live floor plan.** The robot doesn't know the crawlspace in
+   advance; it uses gmapping's `/map` as it is when Auto is pressed. The planner
+   (`src/spiderbot_navigation/coverage.py`) works out what the camera has to see:
+   - every wall, pier and post (termite tubes), from 0.7-1.6 m away, because tubes need
+     real depth and the depth camera starts at 0.6 m;
+   - the floor along their base (rodents run along walls, so droppings and burrows
+     collect there), from 1 m or closer;
+   - the open floor, which it mostly sees while walking between spots.
+
+   It chooses spots to stand and headings to face that see the most of what hasn't been
+   seen yet (greedy set cover), and drops any spot that ends up adding little. It then
+   orders them into a short walk from the robot to the entrance (nearest neighbour,
+   then 2-opt, on walking distances over the map).
+2. **Walks the route with move_base**, looking for a second at each spot. It skips spots
+   whose view was already seen on the way. Meanwhile:
+   - **a possible pest sign stops it.** It waits until the detector confirms the sign (3
+     sightings) and announces it on the phone. A one-off false detection gets dropped after
+     4 s, and it won't stop for that one again;
+   - **termite tubes get the probe.** Once a tube is confirmed, the robot walks up to it
+     (probe tip about 0.35 m from the tube) to measure the soil moisture. The tube's risk
+     (HIGH in damp soil) depends on that moisture.
+3. **Plans again** for whatever is still unseen. The map fills in behind piers as the
+   robot moves. It repeats until no spot would add enough.
+4. **Walks back to the entrance** and saves the report (`/pest_detection/save_report`).
+
+What the camera has seen is tracked from the robot's actual pose the whole time, manual
+driving included. If you drive somewhere first, Auto skips it.
+
+### Manual override
+
+Velocity commands from the phone page and Foxglove's Teleop panel go on `/teleop/cmd_vel`;
+move_base's go on `/nav/cmd_vel`. `twist_mux` (`launch/cmd_mux.launch`) forwards the
+manual ones to `/cmd_vel` whenever there are any, and navigation's otherwise.
+The phone page's **Manual | Auto** switch calls `/inspection/pause` and `/inspection/start`
+(and greys out its drive buttons in Auto). As a backstop the inspector also watches
+`/teleop/cmd_vel`: any manual command, including the phone's STOP, pauses the inspection
+and cancels move_base goals, including goals set from Foxglove. Switching to **Auto**
+again resumes, replanning from where the robot is now. Auto after a finished inspection
+starts a new one.
+
+### Staying inside
+
+Through the access opening, the lidar sees out to its full range, which looks like open
+floor on the map. The robot must start just inside the opening, facing in (as the
+simulation spawns it), because the map frame is its start pose. Anything more than
+`~keep_out_behind_start` (0.8 m) behind the start is treated as outside.
+
+## Topics and services
+
+| Name | Type | |
+|---|---|---|
+| `/inspection/start`, `/inspection/pause` | `std_srvs/Trigger` | Start or resume / pause (the phone's Manual \| Auto switch) |
+| `/inspection/status` | `std_msgs/String` | JSON: `state` (idle, starting, planning, inspecting, checking, found, probing, returning, saving, done, paused, stopped), `auto` (running), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
+| `/inspection/route` | `visualization_msgs/MarkerArray` | Spots still to visit (arrows: where to stand, which way to look) and the order (line), map frame |
+| `/inspection/coverage` | `nav_msgs/OccupancyGrid` | What the camera has seen: 30 = floor, 90 = wall (Foxglove Color mode **Costmap**) |
+| `/teleop/cmd_vel` | `geometry_msgs/Twist` | Manual driving in (always wins) |
+| `/nav/cmd_vel` | `geometry_msgs/Twist` | move_base's commands in |
+| `/cmd_vel` | `geometry_msgs/Twist` | What the robot is told (twist_mux output) |
+| `/move_base_simple/goal` | `geometry_msgs/PoseStamped` | Send the robot somewhere (Foxglove's **Publish → Pose** tool) without the inspection |
+
+move_base also publishes its plan (`/move_base/GlobalPlanner/plan`) and costmaps
+(`/move_base/global_costmap/costmap`, `/move_base/local_costmap/costmap`) for Foxglove.
+
+## Settings
+
+`config/` holds move_base's settings. The robot footprint is 0.39 x 0.36 m (legs out),
+speed is limited to the walker's 0.15 m/s and 0.5 rad/s, and lidar hits below 10 cm are
+ignored because the scan plane clips the dirt when the body tilts on bumps. Inspector
+parameters (private, e.g. `<param name="dwell" value="2.0"/>` inside the node in
+`launch/navigation.launch`):
+
+| Parameter | Default | |
+|---|---|---|
+| `~dwell` | 1.0 | Seconds to look at each spot |
+| `~check_timeout` | 4.0 | Seconds to wait for a possible sign to be confirmed |
+| `~probe_distance` | 0.42 | Robot centre to a termite tube when probing (m) |
+| `~probe_dwell` | 3.0 | Seconds to hold the probe there |
+| `~keep_out_behind_start` | 0.8 | Map x below minus this is outside (m) |
+| `~home_x`, `~home_y`, `~home_yaw` | 0, 0, pi | Where to finish (map frame): the start, facing out |
+| `~max_rounds` | 5 | Planning rounds before giving up on what's left |
+| `~planner` | | Overrides for `coverage.Params`, e.g. `{min_gain: 30, wall_range: [0.7, 1.8]}` |
+
+The planner's view model (`coverage.Params`): the camera counts as seeing a cell within
++-24 deg of straight ahead (the camera's field of view is 58 deg), with a clear line of
+sight on the map. Spots are on a 0.3 m grid, 16 headings, at least 0.35 m from obstacles.
+`min_gain` sets the trade-off between thoroughness and time. Lower it to cover more open
+floor (more stops); raise it for a quicker pass.
+
+## How well it works (simulation test)
+
+Tested in a Melodic container limited to the VM's 4 CPUs and 3.6 GB, Gazebo at real-time
+speed. One Auto press, from the spawn point, with nothing mapped beforehand:
+
+- **12.8 minutes, 63 m walked**, two planning rounds, then back to the entrance and the
+  report saved. The camera saw 98% of the walls and 96% of the floor.
+- The report scored **10 of 10** detectable pest signs found, **no false alarms**, and all 3
+  decoys ignored. The robot stopped 8 times for possible signs and probed beside 2 tubes.
+
+Earlier runs took 14-15 minutes. Those runs found that the copper supply pipes, seen
+along their length, and the edge of the mud-smear decoy, seen at an angle, could pass
+for termite tubes. Neither had come up in manual driving. The detector now rules both
+out (see `pest_detector`).
+
+## On the real robot
+
+Nothing here is simulation-specific. It needs `/scan`, gmapping's `/map` and TF, the
+detector, and a base that walks at `/cmd_vel`. If the JetHexa driver listens elsewhere,
+remap `cmd_vel` on `twist_mux` (`cmd_mux.launch`) to it. Check the footprint and speed
+limits against the real robot, and the 10 cm `min_obstacle_height` against how much the
+real body tilts.

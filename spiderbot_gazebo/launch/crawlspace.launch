@@ -12,6 +12,9 @@
   <arg name="mapping" default="true"/>
   <!-- Find pest signs in the camera and report them on the map (pest_detector); needs mapping -->
   <arg name="detection" default="true"/>
+  <!-- Autonomous inspection (spiderbot_navigation): move_base + the inspector, started with
+       Auto on the phone page; needs mapping -->
+  <arg name="navigation" default="true"/>
   <!-- Spawn point for base_footprint: on the dirt just inside the access opening, facing
        into the crawlspace. Keep in sync with SPAWN in scripts/generate_crawlspace.py
        (the terrain is flat there). -->
@@ -57,7 +60,7 @@
     <node if="$(arg gazebo)" name="spawn_spiderbot" pkg="gazebo_ros" type="spawn_model"
           args="-urdf -param robot_description -model spiderbot
                 -x $(arg spawn_x) -y $(arg spawn_y) -z $(arg spawn_z) -Y $(arg spawn_yaw)"/>
-    <!-- Pretend walking: drive it with geometry_msgs/Twist on /cmd_vel. Publishes /odom
+    <!-- Pretend walking: walks at the geometry_msgs/Twist on /cmd_vel. Publishes /odom
          (with drift), TF odom -> base_footprint, /joint_states (gait) and /ground_truth/odom. -->
     <node name="sim_walker" pkg="spiderbot_gazebo" type="sim_walker.py" output="screen">
       <param name="spawn_x" value="$(arg spawn_x)"/>
@@ -65,6 +68,9 @@
       <param name="spawn_yaw" value="$(arg spawn_yaw)"/>
       <param name="terrain_mesh" value="$(find spiderbot_gazebo)/models/crawlspace_terrain/meshes/terrain.stl"/>
     </node>
+    <!-- Who drives: manual commands on /teleop/cmd_vel (phone page, Foxglove Teleop) always
+         beat navigation's on /nav/cmd_vel; the winner goes to /cmd_vel -->
+    <include file="$(find spiderbot_navigation)/launch/cmd_mux.launch"/>
     <!-- Simulated soil moisture probe: reads the ground-truth map at the probe tip -->
     <node name="moisture_probe" pkg="spiderbot_gazebo" type="moisture_probe.py">
       <param name="truth_map" value="$(find spiderbot_gazebo)/worlds/crawlspace_moisture.yaml"/>
@@ -75,6 +81,7 @@
          world -> odom when not. -->
     <group if="$(arg mapping)">
       <include file="$(find spiderbot_mapping)/launch/mapping.launch"/>
+      <include if="$(arg navigation)" file="$(find spiderbot_navigation)/launch/navigation.launch"/>
       <node name="map_origin_tf" pkg="tf2_ros" type="static_transform_publisher"
             args="$(arg spawn_x) $(arg spawn_y) 0 $(arg spawn_yaw) 0 0 world map"/>
     </group>

@@ -10,8 +10,12 @@ with the measured soil moisture (/moisture_map) into a risk rating:
   rodent burrow      HIGH (an active entry point)
   rodent droppings   MEDIUM
 
-Publishes /pest_detection/signs (visualization_msgs/MarkerArray, map frame): a disc per
-confirmed sign coloured by risk (red HIGH, orange MEDIUM) and a label.
+Publishes, once a second:
+  /pest_detection/signs     visualization_msgs/MarkerArray, map frame: a disc per confirmed
+                            sign coloured by risk (red HIGH, orange MEDIUM) and a label
+  /pest_detection/findings  std_msgs/String: the confirmed signs as a JSON list of
+                            {type, risk, x, y, z (map frame), moisture (null if not
+                            measured), sightings, first (time first seen, s)}
 
 Service /pest_detection/save_report (std_srvs/Trigger): saves the maps (via /save_maps) and
 writes report.md + signs.json beside them. In simulation, if ~ground_truth (the world's
@@ -27,6 +31,7 @@ import rospy
 import tf2_ros
 import yaml
 from nav_msgs.msg import OccupancyGrid, Odometry
+from std_msgs.msg import String
 from std_srvs.srv import Trigger, TriggerResponse
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
@@ -75,6 +80,7 @@ class SignMapper(object):
         self.tf = tf2_ros.Buffer()
         tf2_ros.TransformListener(self.tf)
         self.pub = rospy.Publisher("pest_detection/signs", MarkerArray, queue_size=1, latch=True)
+        self.findings_pub = rospy.Publisher("pest_detection/findings", String, queue_size=1, latch=True)
         rospy.Subscriber("pest_detection/detections", Detection2DArray, self.on_detections, queue_size=10)
         rospy.Subscriber("moisture_map", OccupancyGrid, self.on_moisture, queue_size=1)
         if self.truth is not None:
@@ -156,8 +162,13 @@ class SignMapper(object):
         return sorted(out, key=lambda f: (f["risk"] != "HIGH", f["first"]))
 
     def publish(self, _event):
+        findings = self.findings()
+        self.findings_pub.publish(String(data=json.dumps([{
+            "type": f["label"], "risk": f["risk"], "x": round(f["pos"][0], 3), "y": round(f["pos"][1], 3),
+            "z": round(f["pos"][2], 3), "moisture": None if f["moisture"] is None else round(f["moisture"]),
+            "sightings": f["n"], "first": round(f["first"], 1)} for f in findings])))
         markers = MarkerArray(markers=[Marker(action=Marker.DELETEALL)])
-        for k, f in enumerate(self.findings()):
+        for k, f in enumerate(findings):
             x, y, z = f["pos"]
             color = RISK_COLORS[f["risk"]]
             disc = Marker(type=Marker.CYLINDER, ns="sign", id=k, frame_locked=True)
