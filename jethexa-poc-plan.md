@@ -74,14 +74,20 @@ The whole PoC runs in simulation.
 | `spiderbot_navigation` | Autonomous inspection: plans where the camera must look, drives there with move_base, stops for signs, probes tubes, returns and saves the report. Manual driving always overrides it. | One button press, nothing mapped beforehand: 12.8 min, 63 m walked, 98% of walls and 96% of floor seen, 10 of 10 signs |
 
 **Known issues:**
-- **Auto can stop with "navigation keeps failing".** move_base sometimes can't plan from
-  where the robot stands; the workaround is to drive it into open space and resume.
-  Seen once, early in a run.
+- **move_base sometimes gives up** when the robot is very close to something, or remembers
+  an obstacle the lidar only glimpsed ("Failed to get a plan", "Rotation cmd in
+  collision"). Since 2026-11-24 the inspector backs away, clears the costmaps and tries
+  again; in a full Docker run that happened twice and the inspection carried on both times.
+  "Navigation keeps failing" now needs four unreachable spots in a row.
 - **Some tube risk ratings are understated.** A tube can be rated MEDIUM where the answer
   key says HIGH, because the rating averages soil moisture over 0.6 m and that takes in
   drier soil.
-- **Autonomous inspection is untested on the VM.** So far it has only been tested in a
-  Docker copy of it.
+- **One full run on the VM so far** (2026-11-24). It got stuck beside a pier, which led to the
+  recovery above, and Gazebo ran at about 0.7-0.8 of real time with Foxglove connected.
+- **Detection isn't consistent between runs.** The two full Docker runs on 2026-11-24 each
+  had one false alarm (a dark patch of floor taken for a burrow; the mud-smear decoy taken
+  for a tube), and one missed a droppings cluster. The run on 2026-11-14 had none. Autonomous
+  runs see things from more angles than the rules were tuned on.
 - **The detection rules only fit the simulation.** They're tuned to the simulated props;
   real images will need a trained model.
 - **Damaged wood on the joists is never seen.** It's outside the camera's view by design.
@@ -96,7 +102,7 @@ Gazebo 9 crawlspace (headless, under Xvfb)
  └─ /odom, TF ◀── sim_walker ◀── /cmd_vel ◀── twist_mux ◀── /teleop/cmd_vel  (phone, always wins)
                                                          ◀── /nav/cmd_vel    (move_base ◀── inspector)
 
-Phone page and Foxglove ◀──▶ rosbridge (port 9090); the phone page is served on port 8080
+Foxglove ◀──▶ rosbridge (port 9090); phone page ◀──▶ its own rosbridge (9091), page served on port 8080
 ```
 
 The behaviour lives in plain Python modules with no ROS dependency, which makes it
@@ -108,9 +114,10 @@ around them are thin.
 ### Phase 5: Auto first, and reliable
 - **Phone.** **Start inspection** becomes the main control. Manual driving moves behind a
   "Take over" control, and STOP stays visible at all times.
-- **Fix "navigation keeps failing".** Find the cause first. Then add recovery: back up or
-  turn, re-plan, and skip the spot if it's unreachable. If the robot is still stuck, it
-  tells the phone and waits for help.
+- **Fix "navigation keeps failing".** Started 2026-11-24: when move_base gives up, the
+  robot backs away from the nearest obstacle, clears the costmaps, retries once, and skips
+  the spot if that fails too. Still to do: if it's still stuck, tell the phone and wait for
+  help rather than stopping.
 - **Keep going without the phone.** The inspection carries on and saves if the connection
   drops (Wi-Fi under a house will be patchy).
 - **Verify on the VM.** Commit, push and run the autonomous inspection there.

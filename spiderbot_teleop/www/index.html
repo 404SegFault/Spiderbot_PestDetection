@@ -125,7 +125,8 @@
 //           greyed out. Switching back to Manual pauses it (/inspection/pause).
 // STOP always works: it sends stop commands, which also pause the inspection (manual commands
 // always win over it, see spiderbot_navigation), and switches to Manual.
-// Rosbridge is assumed to be on this page's host, port 9090; override with ?bridge=ws://host:port.
+// Rosbridge is assumed to be on this page's host, port 9091 (the phone's own bridge; Foxglove
+// uses 9090, see web_teleop.launch); override with ?bridge=ws://host:port.
 const CMD_TOPIC = "/teleop/cmd_vel";
 const ROBOT_CMD_TOPIC = "/cmd_vel";  // what the robot is actually told (manual or auto), for the readout
 // Camera views: the detector's annotated frames, or the plain camera (tap the picture to switch)
@@ -142,7 +143,7 @@ const SPEEDS = { slow: { linear: 0.06, angular: 0.3 }, fast: { linear: 0.15, ang
 const KEYS = { ArrowUp: "fwd", w: "fwd", ArrowDown: "back", s: "back", ArrowLeft: "left", a: "left",
                ArrowRight: "right", d: "right", q: "sideleft", e: "sideright" };
 
-const bridgeUrl = new URLSearchParams(location.search).get("bridge") || `ws://${location.hostname || "localhost"}:9090`;
+const bridgeUrl = new URLSearchParams(location.search).get("bridge") || `ws://${location.hostname || "localhost"}:9091`;
 const held = new Set();
 let speed = "slow";
 let view = "detections";

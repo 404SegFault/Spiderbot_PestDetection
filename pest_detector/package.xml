@@ -68,8 +68,8 @@
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>message_filters</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
-  <exec_depend>python-numpy</exec_depend>
-  <exec_depend>python-yaml</exec_depend>
+  <!-- Also uses numpy and yaml (Python 2). They're not listed: rosdep no longer has keys
+       for Python 2 packages, and rospy/roslaunch already install both. -->
 
 
   <!-- The export tag contains other, unspecified, tags -->

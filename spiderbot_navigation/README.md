@@ -32,7 +32,14 @@ rosservice call /inspection/pause    # same as switching it back to Manual
      4 s, and it won't stop for that one again;
    - **termite tubes get the probe.** Once a tube is confirmed, the robot walks up to it
      (probe tip about 0.35 m from the tube) to measure the soil moisture. The tube's risk
-     (HIGH in damp soil) depends on that moisture.
+     (HIGH in damp soil) depends on that moisture;
+   - **if move_base gives up, it backs away and tries again.** This usually happens when the
+     robot is so close to something that move_base can neither plan a path out nor turn on
+     the spot ("Failed to get a plan", "Rotation cmd in collision"). The robot sidesteps
+     or backs away from whatever the lidar sees closest, all round, until it's 0.45 m clear
+     or has moved 0.35 m. It then clears move_base's costmaps, which drops anything the lidar
+     only glimpsed while the body tilted on a bump, and tries the spot once more. If that
+     fails too, it skips the spot. Only four unreachable spots in a row stop the inspection.
 3. **Plans again** for whatever is still unseen. The map fills in behind piers as the
    robot moves. It repeats until no spot would add enough.
 4. **Walks back to the entrance** and saves the report (`/pest_detection/save_report`).
@@ -43,7 +50,7 @@ driving included. If you drive somewhere first, Auto skips it.
 ### Manual override
 
 Velocity commands from the phone page and Foxglove's Teleop panel go on `/teleop/cmd_vel`;
-move_base's go on `/nav/cmd_vel`. `twist_mux` (`launch/cmd_mux.launch`) forwards the
+move_base's (and the inspector's own, when it backs away from an obstacle) go on `/nav/cmd_vel`. `twist_mux` (`launch/cmd_mux.launch`) forwards the
 manual ones to `/cmd_vel` whenever there are any, and navigation's otherwise.
 The phone page's **Manual | Auto** switch calls `/inspection/pause` and `/inspection/start`
 (and greys out its drive buttons in Auto). As a backstop the inspector also watches
@@ -64,11 +71,11 @@ simulation spawns it), because the map frame is its start pose. Anything more th
 | Name | Type | |
 |---|---|---|
 | `/inspection/start`, `/inspection/pause` | `std_srvs/Trigger` | Start or resume / pause (the phone's Manual \| Auto switch) |
-| `/inspection/status` | `std_msgs/String` | JSON: `state` (idle, starting, planning, inspecting, checking, found, probing, returning, saving, done, paused, stopped), `auto` (running), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
+| `/inspection/status` | `std_msgs/String` | JSON: `state` (idle, starting, planning, inspecting, checking, found, probing, recovering, returning, saving, done, paused, stopped), `auto` (running), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
 | `/inspection/route` | `visualization_msgs/MarkerArray` | Spots still to visit (arrows: where to stand, which way to look) and the order (line), map frame |
 | `/inspection/coverage` | `nav_msgs/OccupancyGrid` | What the camera has seen: 30 = floor, 90 = wall (Foxglove Color mode **Costmap**) |
 | `/teleop/cmd_vel` | `geometry_msgs/Twist` | Manual driving in (always wins) |
-| `/nav/cmd_vel` | `geometry_msgs/Twist` | move_base's commands in |
+| `/nav/cmd_vel` | `geometry_msgs/Twist` | move_base's commands in (and the inspector's while it backs away) |
 | `/cmd_vel` | `geometry_msgs/Twist` | What the robot is told (twist_mux output) |
 | `/move_base_simple/goal` | `geometry_msgs/PoseStamped` | Send the robot somewhere (Foxglove's **Publish → Pose** tool) without the inspection |
 
@@ -92,6 +99,9 @@ parameters (private, e.g. `<param name="dwell" value="2.0"/>` inside the node in
 | `~keep_out_behind_start` | 0.8 | Map x below minus this is outside (m) |
 | `~home_x`, `~home_y`, `~home_yaw` | 0, 0, pi | Where to finish (map frame): the start, facing out |
 | `~max_rounds` | 5 | Planning rounds before giving up on what's left |
+| `~max_failures` | 4 | Unreachable spots in a row (after backing away) before stopping |
+| `~escape_clearance` | 0.45 | Backing away stops once the nearest lidar hit is this far from the robot's centre (m) |
+| `~escape_distance` | 0.35 | ... or once it has moved this far (m) |
 | `~planner` | | Overrides for `coverage.Params`, e.g. `{min_gain: 30, wall_range: [0.7, 1.8]}` |
 
 The planner's view model (`coverage.Params`): the camera counts as seeing a cell within
@@ -114,6 +124,14 @@ Earlier runs took 14-15 minutes. Those runs found that the copper supply pipes, 
 along their length, and the edge of the mud-smear decoy, seen at an angle, could pass
 for termite tubes. Neither had come up in manual driving. The detector now rules both
 out (see `pest_detector`).
+
+With the backing-away recovery and two rosbridge clients streaming (2026-11-24): **12.2
+minutes**, three planning rounds, 93% of walls and 96% of floor seen when planning ended.
+move_base gave up twice (both times while walking the probe up to a termite tube); each time
+the robot backed away, retried and carried on. Detection found 10 of 10 but reported the
+mud-smear decoy as a tube (see the plan's known issues). A run of the committed code from
+before the recovery also finished, but move_base gave up on the final turn at the
+entrance and the report was saved without it.
 
 ## On the real robot
 

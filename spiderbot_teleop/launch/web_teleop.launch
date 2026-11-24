@@ -1,12 +1,32 @@
 <launch>
-  <!-- rosbridge on port 9090 (Foxglove and the phone page both use it) plus the phone
-       teleop page at http://<vm-ip>:8080/. Use this instead of starting rosbridge on its own. -->
-  <arg name="port" default="8080"/>
+  <!-- Two rosbridges, one for Foxglove (port 9090) and one for the phone page (9091), plus
+       the phone page itself at http://<vm-ip>:8080/. Use this instead of starting rosbridge
+       on its own.
 
-  <include file="$(find rosbridge_server)/launch/rosbridge_websocket.launch"/>
+       Why two: Melodic's rosbridge (0.11) serves each topic one way only, set by whichever
+       client subscribes first. Foxglove asks for raw messages, the phone page for JSON, so
+       on a shared bridge whichever came second got nothing on a topic both use (e.g. the
+       camera). A bridge each keeps them apart. -->
+  <arg name="port" default="8080"/>
+  <arg name="phone_bridge_port" default="9091"/>
+
+  <!-- Foxglove's bridge. /clock is hidden from it (the globs match every topic name except
+       /clock): rosbridge itself listens to /clock for sim time, so Foxglove's raw
+       subscription to it can never work, and each message logged an error
+       ("'Clock' object has no attribute '_buff'"), 100 a second. -->
+  <include file="$(find rosbridge_server)/launch/rosbridge_websocket.launch">
+    <arg name="topics_glob" value="[/[!c]*, /c[!l]*, /cl[!o]*, /clo[!c]*, /cloc[!k]*, /clock?*]"/>
+  </include>
+
+  <!-- The phone page's bridge: no rosapi needed, the page only uses known topics and services -->
+  <node name="rosbridge_phone" pkg="rosbridge_server" type="rosbridge_websocket" output="screen">
+    <param name="port" value="$(arg phone_bridge_port)"/>
+    <param name="address" value="0.0.0.0"/>
+  </node>
 
   <node name="web_teleop_server" pkg="spiderbot_teleop" type="web_server.py" output="screen">
     <param name="port" value="$(arg port)"/>
+    <param name="bridge_port" value="$(arg phone_bridge_port)"/>
     <param name="www" value="$(find spiderbot_teleop)/www"/>
   </node>
 </launch>

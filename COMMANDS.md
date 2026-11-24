@@ -58,14 +58,19 @@ images.
 The first time the camera is viewed after launching, it can take 5-10 seconds to start
 while Gazebo sets up rendering; after that it's quick.
 
-**Session 2: rosbridge (for Foxglove) and the phone teleop page**
+**Session 2: rosbridge (for Foxglove and the phone) and the phone teleop page**
 
 ```bash
 roslaunch spiderbot_teleop web_teleop.launch
 ```
 
-It's ready when it prints `Rosbridge WebSocket server started at ws://0.0.0.0:9090`. This
-starts rosbridge, so don't also run `rosbridge_server` on its own (they'd clash over port 9090).
+It's ready when it prints `Rosbridge WebSocket server started at` twice: `ws://0.0.0.0:9090`
+(Foxglove's) and `ws://0.0.0.0:9091` (the phone page's). This starts rosbridge, so don't also
+run `rosbridge_server` on its own (they'd clash over port 9090).
+
+Why two: Melodic's rosbridge serves each topic one way only, set by whichever client subscribes
+first. Foxglove asks for raw messages and the phone page for JSON, so on one shared bridge the
+second to open a topic both use (the camera, say) got nothing.
 
 A separate `roscore` isn't needed: `roslaunch` starts one if none is running. If you do
 run your own in a third session, start it first and leave it running.
@@ -109,11 +114,11 @@ arrows to walk and turn, **side** to sidestep, **Speed** for slow/fast, **STOP**
 Landscape works best.
 
 If the phone can't reach the VM directly (for example the VM is on the Mac's private
-"shared" network), forward both ports through the Mac instead. Open one SSH session like
+"shared" network), forward the page's two ports through the Mac instead. Open one SSH session like
 this and keep it open:
 
 ```bash
-ssh -L 0.0.0.0:8080:localhost:8080 -L 0.0.0.0:9090:localhost:9090 <user>@<vm-ip>
+ssh -L 0.0.0.0:8080:localhost:8080 -L 0.0.0.0:9091:localhost:9091 <user>@<vm-ip>
 ```
 
 Then open `http://<mac-ip>:8080/` on the phone; `ipconfig getifaddr en0` on the Mac
@@ -139,7 +144,7 @@ The phone page has a **Manual | Auto** switch. Switch it to **Auto** (or run
 3. It plans again for anything still unseen (the map fills in behind piers as it goes).
 4. It walks back to the entrance and **saves the report**, just like **Save report**.
 
-A full inspection of the simulated crawlspace takes about 15 minutes and 70 m of walking.
+A full inspection of the simulated crawlspace takes about 12-13 minutes and about 60 m of walking.
 
 The header shows what it's doing and how much of the walls and floor the camera has seen.
 In Auto the drive buttons are greyed out; when the inspection finishes the switch goes back
@@ -251,7 +256,7 @@ gz stats                                   # Gazebo speed: Factor near 1.00 mean
 | `/moisture_truth` | Ground-truth soil moisture map (answer key) |
 | `/robot_description` | Robot model (URDF) as a topic, for Foxglove |
 | `/teleop/cmd_vel` | Manual velocity commands in (phone page, Foxglove Teleop): forward, sideways, turn |
-| `/nav/cmd_vel` | Navigation's velocity commands (move_base) |
+| `/nav/cmd_vel` | Navigation's velocity commands (move_base, or the inspector backing away) |
 | `/cmd_vel` | What the robot is told: manual commands if there are any, otherwise navigation's (`twist_mux`) |
 | `/inspection/start`, `/inspection/pause` (services) | Start or resume / pause the autonomous inspection |
 | `/inspection/status` | What the inspection is doing (JSON), as shown on the phone |
@@ -302,8 +307,11 @@ rosclean purge -y     # deletes old ROS logs; run when it warns the log folder i
 | Phone: "Auto isn't available" | Navigation isn't running: relaunch session 1 without `navigation:=false` (and with mapping). |
 | The switch jumps back to Manual with "Paused: manual driving took over" | Something else is publishing on `/teleop/cmd_vel` (a Foxglove Teleop panel, a leftover `rostopic pub`, another phone in Manual). `rostopic info /teleop/cmd_vel` lists the publishers. |
 | Auto stops for a moment by itself | It's checking a possible pest sign (the header says so); it carries on once the sign is confirmed or after 4 s. |
-| "Auto stopped: navigation keeps failing" | move_base couldn't reach four spots in a row. Drive the robot back into open space and switch to Auto to carry on. |
-| Phone page says "no connection to ws://...:9090" | Session 2 must be `web_teleop.launch` and still running. If the phone can't reach the VM, use the port forwarding in section 4. |
+| "Auto: stuck, backing away from an obstacle" | Normal: move_base gave up (the robot got too close to something to plan a way out or turn), so it steps away from whatever is closest and tries again. move_base's own "Failed to get a plan" and "Rotation cmd in collision" messages in session 1 go with this. |
+| "Auto stopped: navigation keeps failing" | Four spots in a row couldn't be reached, even after backing away. Drive the robot back into open space and switch to Auto to carry on. |
+| Phone page says "no connection to ws://...:9091" | Session 2 must be `web_teleop.launch` and still running. If the phone can't reach the VM, use the port forwarding in section 4 (ports 8080 and 9091). |
+| Foxglove: "WebSocket error" / "Check that the WebSocket server at ... is reachable" (without "rosbridge") | The connection type is **Foxglove WebSocket**. Open the connection again and choose **Rosbridge**. |
+| Session 2 prints `'Clock' object has no attribute '_buff'` over and over | An old `web_teleop.launch` without the `/clock` filter. Pull the latest code and restart session 2. |
 | Camera view takes a while to appear | Normal the first time after launching (5-10 s while Gazebo sets up rendering). |
 | No `/map`, or the moisture map stays empty | Mapping needs the lidar, so Gazebo must be running (not `gazebo:=false`). The floor plan appears after the robot has moved about 10 cm. |
 | No pest signs appear | Detection needs mapping running (it places signs on the map). Get within about 1.5 m and face the sign; it takes 3 sightings (about a second) to confirm. |

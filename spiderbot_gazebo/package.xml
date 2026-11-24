@@ -64,14 +64,14 @@
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>gazebo_msgs</exec_depend>
-  <exec_depend>python-numpy</exec_depend>
   <exec_depend>topic_tools</exec_depend>
   <exec_depend>compressed_image_transport</exec_depend>
   <exec_depend>spiderbot_description</exec_depend>
   <exec_depend>spiderbot_mapping</exec_depend>
   <exec_depend>pest_detector</exec_depend>
   <exec_depend>spiderbot_navigation</exec_depend>
-  <exec_depend>python-yaml</exec_depend>
+  <!-- Also uses numpy and yaml (Python 2). They're not listed: rosdep no longer has keys
+       for Python 2 packages, and rospy/roslaunch already install both. -->
 
 
   <!-- The export tag contains other, unspecified, tags -->

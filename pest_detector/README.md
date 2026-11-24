@@ -82,4 +82,6 @@ probe up to a sign to rate it properly; until then the report says "not measured
 In the simulation test (a 12-stop inspection drive), it found all 10 detectable signs, with
 no false alarms and all 3 decoys ignored. In a full autonomous inspection
 (`spiderbot_navigation`), which looks at everything from many more angles, the result was
-the same: 10 of 10, no false alarms, all decoys ignored.
+the same: 10 of 10, no false alarms, all decoys ignored. Two later autonomous runs
+(2026-11-24) were less clean: each had one false alarm (a dark patch of floor taken for a
+burrow; the mud-smear decoy taken for a tube), and one missed a droppings cluster.

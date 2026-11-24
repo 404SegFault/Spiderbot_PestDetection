@@ -36,7 +36,8 @@ def main():
     thread = threading.Thread(target=server.serve_forever)
     thread.daemon = True
     thread.start()
-    rospy.loginfo("Teleop page: http://<this machine's IP>:%d/ (needs rosbridge on port 9090)", port)
+    rospy.loginfo("Teleop page: http://<this machine's IP>:%d/ (needs rosbridge on port %d)", port,
+                  rospy.get_param("~bridge_port", 9091))
     rospy.spin()
 
 

@@ -7,12 +7,19 @@ autonomous inspection (`spiderbot_navigation`) by itself. Manual driving publish
 navigation's commands, so it drives the simulated robot now and the real one later.
 
 ```bash
-roslaunch spiderbot_teleop web_teleop.launch     # rosbridge (port 9090) + the page (port 8080)
+roslaunch spiderbot_teleop web_teleop.launch     # rosbridges (ports 9090, 9091) + the page (port 8080)
 ```
 
 Then open `http://<vm-ip>:8080/` on the phone. This launch also starts rosbridge, so
 Foxglove connects to the same `ws://<vm-ip>:9090` as before; don't run rosbridge
 separately as well.
+
+It starts two rosbridges: 9090 for Foxglove and 9091 for the phone page. Melodic's rosbridge
+(0.11) serves each topic one way only, set by whichever client subscribes first. Foxglove
+asks for raw messages and the page for JSON, so on a shared bridge whichever came second got
+nothing on a topic both use (the camera, say). Foxglove's bridge also hides `/clock`: rosbridge
+listens to `/clock` itself for sim time, so Foxglove's raw subscription to it could never work
+and logged `'Clock' object has no attribute '_buff'` 100 times a second.
 
 ## Controls
 
@@ -52,5 +59,5 @@ a drive button.
 network without internet. It talks to rosbridge directly using rosbridge's JSON protocol
 over a WebSocket. `scripts/web_server.py` only serves the page. The camera view is
 `/camera/rgb/image_raw/compressed`, cut to about 6 frames per second to save phone data.
-Rosbridge is assumed to be on the same host as the page, port 9090; add
+Rosbridge is assumed to be on the same host as the page, port 9091; add
 `?bridge=ws://host:port` to the page URL to point it elsewhere.

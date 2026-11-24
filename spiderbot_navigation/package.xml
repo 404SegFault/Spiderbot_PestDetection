@@ -24,11 +24,13 @@
   <exec_depend>move_base_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>rospy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>twist_mux</exec_depend>
   <exec_depend>vision_msgs</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
-  <exec_depend>python-numpy</exec_depend>
+  <!-- Also uses numpy (Python 2). It's not listed: rosdep no longer has keys for Python 2
+       packages, and rospy already installs it. -->
 </package>

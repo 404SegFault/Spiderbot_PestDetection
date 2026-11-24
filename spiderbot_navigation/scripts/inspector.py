@@ -12,6 +12,10 @@ Switch the phone page to Auto (or call /inspection/start) and it:
          sign (or ~check_timeout passes and it's dropped as a one-off);
        - for a confirmed termite tube whose soil moisture hasn't been measured, it walks
          the probe up to the tube (the tube's risk rating depends on the moisture);
+       - if move_base gives up (usually because the robot is so close to something that
+         it can neither plan a way out nor turn on the spot), it backs away from whatever
+         the lidar sees closest, clears move_base's costmaps and tries once more, then
+         skips the spot if that fails too;
   3. plans again for whatever's still unseen (the map fills in behind piers as it
      moves), until nothing worthwhile is left;
   4. walks back to the entrance and saves the inspection report.
@@ -37,14 +41,16 @@ import math
 import threading
 
 import actionlib
+import numpy as np
 import rospy
 import tf2_ros
 from actionlib_msgs.msg import GoalStatus
-from geometry_msgs.msg import Point, Quaternion, Twist
+from geometry_msgs.msg import Point, Quaternion, Twist, Vector3
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from nav_msgs.msg import OccupancyGrid
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
-from std_srvs.srv import Trigger, TriggerResponse
+from std_srvs.srv import Empty, Trigger, TriggerResponse
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -79,6 +85,9 @@ class Inspector(object):
         self.check_timeout = p("~check_timeout", 4.0)
         self.probe_distance, self.probe_dwell = p("~probe_distance", 0.42), p("~probe_dwell", 3.0)
         self.max_rounds, self.max_failures = p("~max_rounds", 5), p("~max_failures", 4)
+        # Backing away when move_base gives up: until the nearest lidar hit is this far from
+        # the robot's centre (turning on the spot needs ~0.31 m), at most ~escape_distance
+        self.escape_clearance, self.escape_distance = p("~escape_clearance", 0.45), p("~escape_distance", 0.35)
 
         self.lock = threading.Lock()
         self.state_lock = threading.Lock()  # orders the operator's pause against the worker's state updates
@@ -90,14 +99,19 @@ class Inspector(object):
         self.worker, self.pause_requested, self.finished, self.started = None, False, False, False
         self.state, self.text, self.step = "idle", "Manual", (0, 0)
         self.last_cancel = 0.0
+        self.scan, self.scan_time, self.laser = None, -1e9, None
 
         self.tf = tf2_ros.Buffer()
         tf2_ros.TransformListener(self.tf)
         self.client = actionlib.SimpleActionClient("move_base", MoveBaseAction)
+        # Backing away goes out like move_base's commands, so manual driving still wins
+        self.nav_pub = rospy.Publisher("nav/cmd_vel", Twist, queue_size=1)
+        self.clear_costmaps = rospy.ServiceProxy("move_base/clear_costmaps", Empty)
         self.status_pub = rospy.Publisher("inspection/status", String, queue_size=2, latch=True)
         self.route_pub = rospy.Publisher("inspection/route", MarkerArray, queue_size=1, latch=True)
         self.coverage_pub = rospy.Publisher("inspection/coverage", OccupancyGrid, queue_size=1, latch=True)
         rospy.Subscriber("map", OccupancyGrid, self.on_map, queue_size=1)
+        rospy.Subscriber("scan", LaserScan, self.on_scan, queue_size=1)
         rospy.Subscriber("teleop/cmd_vel", Twist, self.on_teleop, queue_size=1)
         rospy.Subscriber("pest_detection/detections", Detection2DArray, self.on_detections, queue_size=5)
         rospy.Subscriber("pest_detection/findings", String, self.on_findings, queue_size=1)
@@ -112,6 +126,9 @@ class Inspector(object):
 
     def on_map(self, msg):
         self.map_msg = msg
+
+    def on_scan(self, msg):
+        self.scan, self.scan_time = msg, rospy.get_time()
 
     def on_findings(self, msg):
         self.findings = json.loads(msg.data)
@@ -285,7 +302,17 @@ class Inspector(object):
 
     def go(self, x, y, yaw, look=True, timeout=None):
         """Walk to a map pose with move_base. If look, stop for possible pest signs on the
-        way. True if it got there."""
+        way. If move_base gives up, back away from whatever's closest and try once more.
+        True if it got there."""
+        result = self.walk(x, y, yaw, look, timeout)
+        if result == GoalStatus.ABORTED:
+            self.recover()
+            result = self.walk(x, y, yaw, look, timeout)
+        return result == GoalStatus.SUCCEEDED
+
+    def walk(self, x, y, yaw, look, timeout):
+        """One attempt at a map pose with move_base. Returns the goal's final state
+        (GoalStatus), or None if it took longer than timeout."""
         if timeout is None:
             rx, ry, _ = self.pose()
             timeout = 60.0 + 3 * math.hypot(x - rx, y - ry) / 0.1
@@ -305,14 +332,88 @@ class Inspector(object):
                     self.handle_suspect()
                     break  # then send the goal again
                 state = self.client.get_state()
-                if state == GoalStatus.SUCCEEDED:
-                    return True
-                if state in FAILED_STATES:
-                    return False
+                if state == GoalStatus.SUCCEEDED or state in FAILED_STATES:
+                    return state
                 if rospy.get_time() - start > timeout:
                     self.client.cancel_goal()
-                    return False
-        return False
+                    return None
+        return None
+
+    def recover(self):
+        """move_base gave up. Usually the robot is so close to something (a pier, a wall, or
+        something the lidar only glimpsed while the body tilted on a bump) that it can
+        neither plan a way out nor turn on the spot. Back away from whatever the lidar sees
+        closest, then clear move_base's costmaps, so anything that isn't really there goes;
+        the next lidar scans put back whatever is."""
+        previous = (self.state, self.text)
+        self.set_state("recovering", "Auto: stuck, backing away from an obstacle")
+        rospy.logwarn("Inspection: move_base gave up; backing away and trying again")
+        try:
+            self.back_away()
+        finally:
+            self.nav_pub.publish(Twist())
+        try:
+            self.clear_costmaps()
+        except (rospy.ServiceException, rospy.ROSException) as e:
+            rospy.logwarn("Inspection: couldn't clear move_base's costmaps: %s", e)
+        self.sleep(1.5, look=False)  # the costmaps fill in again from the lidar
+        self.set_state(*previous)
+
+    def back_away(self, speed=0.05, near=0.8):
+        """Walk away from the lidar hits within `near` metres of the robot, closer ones
+        pushing harder, until the nearest is ~escape_clearance away. Stops sooner if it's
+        hemmed in (the pushes cancel out, or it stops getting further from them), has moved
+        ~escape_distance, or would head out through the access opening. The hexapod can
+        walk in any direction, so it doesn't need to turn first."""
+        x0, y0, _ = self.pose()
+        best, best_time = 0.0, rospy.get_time()
+        end = rospy.get_time() + 3 * self.escape_distance / speed
+        while rospy.get_time() < end and not rospy.is_shutdown():
+            self.check_pause()
+            points = self.scan_points(near)
+            if points is None or not len(points):
+                break
+            dist = np.hypot(points[:, 0], points[:, 1])
+            if dist.min() >= self.escape_clearance:
+                break
+            if dist.min() > best + 0.02:
+                best, best_time = dist.min(), rospy.get_time()
+            elif rospy.get_time() - best_time > 3.0:
+                break  # not getting any further away
+            weight = (near - dist) / near
+            push = -(points / dist[:, None] * weight[:, None]).sum(axis=0)
+            if np.hypot(*push) < 0.1 * weight.sum():
+                break  # hemmed in about equally all round: this is as good as it gets
+            vx, vy = (float(v) for v in push / np.hypot(*push) * speed)
+            x, y, yaw = self.pose()
+            if math.hypot(x - x0, y - y0) > self.escape_distance:
+                break
+            if x < self.params.keep_out_x + 0.3 and math.cos(yaw) * vx - math.sin(yaw) * vy < 0:
+                break  # don't back out through the access opening
+            self.nav_pub.publish(Twist(linear=Vector3(vx, vy, 0.0)))
+            rospy.sleep(0.1)
+        self.nav_pub.publish(Twist())
+
+    def scan_points(self, within):
+        """Lidar hits within `within` metres of the robot's centre, as rows of (x, y) in the
+        base frame (x forward, y left), or None without a recent scan."""
+        scan = self.scan
+        if scan is None or rospy.get_time() - self.scan_time > 1.0:
+            return None
+        if self.laser is None:
+            try:
+                t = self.tf.lookup_transform(self.base_frame, scan.header.frame_id, rospy.Time(0),
+                                             rospy.Duration(1.0))
+            except (tf2_ros.LookupException, tf2_ros.ConnectivityException, tf2_ros.ExtrapolationException):
+                return None
+            self.laser = (t.transform.translation.x, t.transform.translation.y, yaw_of(t.transform.rotation))
+        lx, ly, lyaw = self.laser
+        ranges = np.asarray(scan.ranges, dtype=float)
+        angles = scan.angle_min + scan.angle_increment * np.arange(len(ranges)) + lyaw
+        ok = np.isfinite(ranges) & (ranges > scan.range_min) & (ranges < within + 0.1)
+        x, y = lx + ranges[ok] * np.cos(angles[ok]), ly + ranges[ok] * np.sin(angles[ok])
+        close = np.hypot(x, y) < within
+        return np.column_stack((x[close], y[close]))
 
     def handle_suspect(self):
         """Stop and watch a possible pest sign until the detector confirms it or gives up."""

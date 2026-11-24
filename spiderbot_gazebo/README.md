@@ -15,8 +15,8 @@ inside Xvfb (a virtual display). Install it once with `sudo apt install xvfb`.
 # SSH session 1
 xvfb-run -a -s "-screen 0 1280x1024x24" roslaunch spiderbot_gazebo crawlspace.launch
 
-# SSH session 2
-roslaunch rosbridge_server rosbridge_websocket.launch
+# SSH session 2: rosbridge for Foxglove (and the phone page)
+roslaunch spiderbot_teleop web_teleop.launch
 ```
 
 Without `xvfb-run` everything still runs, including the lidar, but the camera publishes
@@ -53,6 +53,7 @@ Nodes on the VM use them directly.
 | `robot` | `true` | Spawn the Spiderbot with its sensors, driven by `sim_walker.py` (below). |
 | `mapping` | `true` | Build the floor plan and moisture map while driving (`spiderbot_mapping`). |
 | `detection` | `true` | Find pest signs and write reports scored against the world's answer key (`pest_detector`). |
+| `navigation` | `true` | Autonomous inspection: move_base and the inspector, started with Auto on the phone page (`spiderbot_navigation`). Needs mapping. |
 | `spawn_x/y/z/yaw` | `-3.3 0 0 0` | Where `base_footprint` spawns: on the dirt just inside the access opening, facing +x. |
 
 The ALSA sound errors in the Gazebo output are harmless on a VM without audio.

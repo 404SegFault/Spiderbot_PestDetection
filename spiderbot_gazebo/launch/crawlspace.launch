@@ -1,6 +1,6 @@
 <launch>
   <!-- Crawlspace world in Gazebo with the Spiderbot standing at the spawn point, mirrored
-       into Foxglove. Run rosbridge separately to view it.
+       into Foxglove. Run spiderbot_teleop's web_teleop.launch alongside to view it (rosbridge).
        The robot's camera needs an X display, so on the headless VM run this under Xvfb:
          xvfb-run -a -s "-screen 0 1280x1024x24" roslaunch spiderbot_gazebo crawlspace.launch
        Without a display Gazebo still runs and the lidar works, but there are no camera images. -->
