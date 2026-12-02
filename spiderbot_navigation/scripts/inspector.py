@@ -1,6 +1,11 @@
 #!/usr/bin/env python
 """Autonomous inspection: the Spiderbot walks the crawlspace by itself.
 
+Until it's told to start, it stands by: it never moves on its own, while mapping, the
+pest detector and the moisture probe keep working (signs it sees are still confirmed and
+reported, and what the camera sees counts as covered). /inspection/status says what it's
+still waiting for (navigation, the floor plan, its position on it) or that it's ready.
+
 Switch the phone page to Auto (or call /inspection/start) and it:
 
   1. plans, from the SLAM floor plan, where to stand and which way to look so the
@@ -31,7 +36,7 @@ The map frame is where the robot started, facing into the crawlspace through the
 opening. Anything more than ~keep_out_behind_start metres behind that is treated as
 outside, so the lidar's view out through the opening doesn't send it outdoors.
 
-Publishes /inspection/status (std_msgs/String, JSON: state, auto, text, walls/floor
+Publishes /inspection/status (std_msgs/String, JSON: state, auto, ready, text, walls/floor
 coverage 0-1, spot, spots), /inspection/route (visualization_msgs/MarkerArray) and
 /inspection/coverage (nav_msgs/OccupancyGrid: 30 = floor seen, 90 = wall seen).
 Services /inspection/start and /inspection/pause (std_srvs/Trigger).
@@ -44,7 +49,7 @@ import actionlib
 import numpy as np
 import rospy
 import tf2_ros
-from actionlib_msgs.msg import GoalStatus
+from actionlib_msgs.msg import GoalStatus, GoalStatusArray
 from geometry_msgs.msg import Point, Quaternion, Twist, Vector3
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from nav_msgs.msg import OccupancyGrid
@@ -97,7 +102,8 @@ class Inspector(object):
         self.suspect = None
         self.ignored, self.failed, self.probed = [], [], []
         self.worker, self.pause_requested, self.finished, self.started = None, False, False, False
-        self.state, self.text, self.step = "idle", "Manual", (0, 0)
+        self.state, self.text, self.step = "standby", "", (0, 0)  # standby's text comes from standby_text()
+        self.nav_up, self.located, self.was_ready = False, False, False
         self.last_cancel = 0.0
         self.scan, self.scan_time, self.laser = None, -1e9, None
 
@@ -110,6 +116,7 @@ class Inspector(object):
         self.status_pub = rospy.Publisher("inspection/status", String, queue_size=2, latch=True)
         self.route_pub = rospy.Publisher("inspection/route", MarkerArray, queue_size=1, latch=True)
         self.coverage_pub = rospy.Publisher("inspection/coverage", OccupancyGrid, queue_size=1, latch=True)
+        rospy.Subscriber("move_base/status", GoalStatusArray, self.on_nav_status, queue_size=1)
         rospy.Subscriber("map", OccupancyGrid, self.on_map, queue_size=1)
         rospy.Subscriber("scan", LaserScan, self.on_scan, queue_size=1)
         rospy.Subscriber("teleop/cmd_vel", Twist, self.on_teleop, queue_size=1)
@@ -123,6 +130,9 @@ class Inspector(object):
         self.publish_status()
 
     # ------------------------------------------------------------------ inputs
+
+    def on_nav_status(self, _msg):
+        self.nav_up = True  # move_base publishes its goals' status a few times a second once it's up
 
     def on_map(self, msg):
         self.map_msg = msg
@@ -205,6 +215,17 @@ class Inspector(object):
 
     def running(self):
         return self.worker is not None and self.worker.is_alive()
+
+    def waiting_for(self):
+        """What Auto would have to wait for before it could set off; empty when it's ready."""
+        return [what for what, ok in (("navigation", self.nav_up), ("the floor plan", self.grid is not None),
+                                      ("its position", self.located)) if not ok]
+
+    def standby_text(self, missing):
+        if not missing:
+            return "Standing by, scanning. Switch to Auto to start the inspection."
+        names = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " and " + missing[-1]
+        return "Standing by: waiting for %s" % names
 
     def pose(self):
         t = self.tf.lookup_transform(self.map_frame, self.base_frame, rospy.Time(0), rospy.Duration(1.0))
@@ -499,12 +520,20 @@ class Inspector(object):
             x, y, yaw = self.pose()
         except (tf2_ros.LookupException, tf2_ros.ConnectivityException, tf2_ros.ExtrapolationException):
             return
+        self.located = True
         with self.lock:
             self.coverage.mark(self.grid, x, y, yaw)
 
     def publish_status(self, _event=None):
-        status = {"state": self.state, "auto": self.running() and not self.pause_requested, "text": self.text,
-                  "spot": self.step[0], "spots": self.step[1]}
+        missing = self.waiting_for()
+        state, text = self.state, self.text
+        if state == "standby":
+            text = self.standby_text(missing)
+            if not missing and not self.was_ready:
+                self.was_ready = True
+                rospy.loginfo("Inspection: ready. Standing by until it's started (phone Auto or /inspection/start)")
+        status = {"state": state, "auto": self.running() and not self.pause_requested, "ready": not missing,
+                  "text": text, "spot": self.step[0], "spots": self.step[1]}
         grid = self.grid
         if grid is not None:
             with self.lock:

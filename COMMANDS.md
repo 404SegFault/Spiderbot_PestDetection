@@ -131,6 +131,13 @@ messages.
 
 ## 5. Autonomous inspection (Auto)
 
+**The robot doesn't start by itself.** After launch it stands still and scans: mapping,
+pest detection and the moisture probe run, but it doesn't walk. The phone's header says
+**"Standing by: waiting for ..."** until navigation, the floor plan and its position are
+all there, then **"Standing by, scanning. Switch to Auto to start the inspection."** (Auto
+gets a green outline). Signs it sees while standing by are announced as usual, and what
+the camera has already seen is left out of the route.
+
 The phone page has a **Manual | Auto** switch. Switch it to **Auto** (or run
 `rosservice call /inspection/start`) and the robot inspects the crawlspace by itself:
 
@@ -305,6 +312,7 @@ rosclean purge -y     # deletes old ROS logs; run when it warns the log folder i
 | `ALSA lib ... error` lines from Gazebo | Harmless: the VM has no sound card. |
 | The robot won't walk forward | Its lidar sees something within 0.3 m in that direction (safety stop). Back up or turn away. |
 | Phone: "Auto isn't available" | Navigation isn't running: relaunch session 1 without `navigation:=false` (and with mapping). |
+| Phone stays on "Standing by: waiting for ..." | It names what's missing. **Navigation**: move_base hasn't started (look for its errors in session 1). **The floor plan**: gmapping has no map yet (check `rostopic hz /scan`). **Its position**: no TF from `map` to `base_footprint`. Usually it's only Gazebo still starting; give it a minute. |
 | The switch jumps back to Manual with "Paused: manual driving took over" | Something else is publishing on `/teleop/cmd_vel` (a Foxglove Teleop panel, a leftover `rostopic pub`, another phone in Manual). `rostopic info /teleop/cmd_vel` lists the publishers. |
 | Auto stops for a moment by itself | It's checking a possible pest sign (the header says so); it carries on once the sign is confirmed or after 4 s. |
 | "Auto: stuck, backing away from an obstacle" | Normal: move_base gave up (the robot got too close to something to plan a way out or turn), so it steps away from whatever is closest and tries again. move_base's own "Failed to get a plan" and "Rotation cmd in collision" messages in session 1 go with this. |

@@ -1,7 +1,8 @@
 # Spiderbot Pest Detection: Proof-of-Concept Plan
 
-*Updated 2026-11-16. This replaces the original plan of 2026-09-26, whose phases 0-3 are
-done (section 3). How to run everything: [COMMANDS.md](COMMANDS.md).*
+*Updated 2026-12-01. This replaces the original plan of 2026-09-26, whose phases 0-3 are
+done (section 3). What to do next, in order: [section 9](#9-next-steps). How to run
+everything: [COMMANDS.md](COMMANDS.md).*
 
 ## 1. Context
 
@@ -25,10 +26,10 @@ JetHexa Ultimate kit:
 - Jetson Nano computer;
 - ROS 1 Melodic on Ubuntu 18.04.
 
-The robot we'll actually buy is the newer ROS 2 version (section 8). **Decision
-(2026-11-16): finish the whole PoC on ROS 1 with the older specs, then port.** The ROS 1
-pieces we use correspond one-for-one to the ones in the vendor's ROS 2 stack, so the
-port is a translation, not a redesign.
+The robot we've ordered is the newer **ROS 2 version** of the JetHexa (section 8).
+**Decision: finish the whole PoC on ROS 1 with the older specs (2026-11-16), then migrate
+the stack to ROS 2 (section 9).** The ROS 1 pieces we use correspond one-for-one to the
+ones in the vendor's ROS 2 stack, so the migration is a translation, not a redesign.
 
 **Development setup.**
 - Code is edited on a Mac and pushed to GitHub.
@@ -112,6 +113,10 @@ around them are thin.
 ## 5. Remaining PoC work
 
 ### Phase 5: Auto first, and reliable
+- **Stand by until started.** Done 2026-12-01: after launch the robot stands still and
+  scans (mapping, detection and the moisture probe run) until it's started from the phone
+  or the same page on a computer. The phone says what it's waiting for, then "Standing by,
+  scanning", with Auto outlined.
 - **Phone.** **Start inspection** becomes the main control. Manual driving moves behind a
   "Take over" control, and STOP stays visible at all times.
 - **Fix "navigation keeps failing".** Started 2026-11-24: when move_base gives up, the
@@ -120,7 +125,8 @@ around them are thin.
   help rather than stopping.
 - **Keep going without the phone.** The inspection carries on and saves if the connection
   drops (Wi-Fi under a house will be patchy).
-- **Verify on the VM.** Commit, push and run the autonomous inspection there.
+- **Verify on the VM.** One full run so far (2026-11-24); the "done when" test below is
+  on the VM.
 
 *Done when:* three full simulated inspections in a row finish from one button press, with
 no help.
@@ -131,14 +137,32 @@ no help.
 - **Store records per building,** locally on the robot:
   - the reference map (floor plan and moisture map);
   - the entrance pose;
-  - every inspection (report, signs, maps).
+  - every inspection (report, signs, maps, photos).
 
   Plain files and JSON, laid out so that a database or AWS upload can be added later
   without changing them.
+- **A photo at every spot.** When the robot reaches each spot on its route, it saves a
+  still photo tagged with its position and heading on the map. It also saves a photo of
+  each confirmed pest sign. The robot saves no images yet. These photos are:
+  - what the customer sees, pinned to the floor plan;
+  - what reports use;
+  - what repeat visits compare side by side, since the robot stands at the same spots
+    each time.
+- **Record the camera during each inspection.** Keep a recording (a rosbag) of the
+  compressed camera stream and the robot's pose on the robot, as a flight recorder. At
+  the simulated camera's settings that's about 200 MB per inspection, so it isn't uploaded
+  by default. Only these are uploaded:
+  - clips around findings;
+  - stretches a technician asks to see;
+  - footage for training the detection model.
+- **IDs for billing later.** Every record carries an account ID and a robot ID, and each
+  inspection gets a unique ID and a finish time. Subscriptions and credits will be counted
+  from these; billing itself isn't part of the PoC.
 - **First visit.** Today's autonomous inspection, then save the result as the building's
   reference.
 
-*Done when:* a first-visit inspection leaves a complete building record.
+*Done when:* a first-visit inspection leaves a complete building record, including a photo
+from every spot.
 
 ### Phase 7: Repeat inspections
 - **Load the map.** Load the building's stored map (map_server) instead of mapping from
@@ -166,11 +190,18 @@ help, after starting from a slightly different spot.
 
 *Done when:* every planted change is flagged, and nothing unchanged is.
 
-### Phase 9 (optional): Detection improvements
+### Phase 9: Detection improvements
+- **Consistent detection across runs.** The 2026-11-24 autonomous runs each had a false
+  alarm (a dark floor patch taken for a burrow; the mud smear taken for a tube), and one
+  missed a droppings cluster (section 3). This must be fixed before Phase 8, which
+  compares inspections: a false alarm would show up as a "new" sign.
 - **Rate tubes from the nearest moisture reading.** Use the reading closest to the tube
   instead of the 0.6 m average, which fixes the understated risk ratings.
-- **Stretch goal from the original plan:** a trained detection model, behind the same
-  `detect()` interface.
+- **Stretch goal (optional), from the original plan:** a trained detection model, behind
+  the same `detect()` interface.
+
+*Done when:* three full autonomous runs each find all 10 detectable signs, with no false
+alarms.
 
 ## 6. Decisions
 
@@ -179,6 +210,7 @@ help, after starting from a slightly different spot.
 | Decision | Why |
 |---|---|
 | ROS 1 Melodic and the older specs for the whole PoC (2026-11-16) | Get the full flow working in simulation first. Hardware details will only be known once the robot arrives. |
+| Migrate the stack to ROS 2 once the PoC is complete (2026-11-24) | The robot we've ordered is the ROS 2 (Humble) version of the JetHexa. |
 | Our own stand-in robot model and simulation | No vendor packages or hardware were available. They'll be replaced by the vendor's after the PoC. |
 | rosbridge for Foxglove and the phone page | foxglove_bridge isn't available for Melodic. The phone page also talks to rosbridge directly. |
 | Foxglove, not RViz | The VM is headless. Foxglove runs on the Mac. |
@@ -208,9 +240,10 @@ help, after starting from a slightly different spot.
 - **Build alongside the vendor's packages.** Once we use them, add our own packages next
   to them and never edit theirs in place, so vendor updates don't clobber our changes.
 
-## 8. After the PoC: moving to the ROS 2 JetHexa
+## 8. The ROS 2 JetHexa: notes for the migration
 
-These are notes from Hiwonder's
+The robot we've ordered runs ROS 2, so after the PoC the stack moves to ROS 2
+(section 9). These are notes from Hiwonder's
 [JetHexa wiki](https://wiki.hiwonder.com/projects/JetHexa/en/latest/docs/1.%20JetHexa%20User%20Manual.html)
 (read 2026-11-16, chapters 1, 2, 5 and 10). Check them against the real robot.
 
@@ -262,9 +295,87 @@ simulation assumes 0.15 m/s.
 - the real walking speed;
 - the Wi-Fi range under a house.
 
-**Other work after the PoC:**
-- tests in a real crawlspace;
-- moisture sensor hardware;
-- a detection model trained on real images;
-- database or cloud storage;
-- the report format for customers.
+## 9. Next steps
+
+In this order: complete the proof of concept on ROS 1 first, then migrate the stack to
+ROS 2.
+
+### Complete the proof of concept (ROS 1, simulation)
+
+1. **Finish Phase 5: Auto first, and reliable.**
+   - [x] Stand still and scan after launch until the phone starts the inspection
+     (2026-12-01). Check it on the VM.
+   - [ ] Find out why gmapping fell behind in the 2026-11-24 VM run: rerun with the Mac
+     restarted and Foxglove closed, logging Gazebo's real-time factor and gmapping's CPU.
+   - [ ] When the robot is still stuck after its recovery attempt, tell the phone and wait
+     for help instead of stopping the inspection.
+   - [ ] Keep inspecting, and save the report, if the phone disconnects. Nothing on the
+     robot depends on the phone once Auto is on, so this may already work: test it by
+     closing the page mid-run.
+   - [ ] Make **Start inspection** the phone's main control, with manual driving behind
+     **Take over** and STOP always visible.
+   - [ ] Three full inspections in a row on the VM from one button press, with no help.
+2. **Make detection consistent (Phase 9).** Do this before building on top of it: Phase 8
+   compares inspections, so a false alarm would show up as a "new" sign.
+   - [ ] Three full autonomous runs, each with all 10 signs found and no false alarms.
+   - [ ] Rate termite tubes from the nearest moisture reading.
+3. **Phase 6: Buildings.**
+   - [ ] Choose or create a building on the phone before starting.
+   - [ ] Store each building's reference map, entrance pose and inspections locally.
+   - [ ] Save a photo at every spot and of every confirmed sign, tagged with position and
+     heading.
+   - [ ] Record the camera stream and the robot's pose during each inspection, kept on the
+     robot.
+   - [ ] Put an account ID and robot ID in every record, and give each inspection a unique
+     ID and a finish time.
+   - [ ] A first visit saves its result as the building's reference.
+4. **Phase 7: Repeat inspections.**
+   - [ ] Load the stored map, and locate the robot with AMCL from the stored entrance.
+   - [ ] Plan the coverage route on the full known map before setting off.
+   - [ ] An unchanged crawlspace gives the same signs, starting from a slightly different
+     spot.
+5. **Phase 8: Flag changes.**
+   - [ ] Compare with the previous inspection: new and vanished signs, risk changes,
+     wetter areas, layout changes.
+   - [ ] Show what's new on the phone and in the report.
+   - [ ] Build a changed version of the simulated crawlspace, and check that every planted
+     change is flagged and nothing else is.
+6. **Final PoC check.**
+   - [ ] Run the whole flow on the VM: a first visit to a new building, then change the
+     crawlspace, then a repeat visit that flags every change.
+   - [ ] Record measured results against success criteria 6-11 (section 2), and update
+     sections 2 and 3.
+   - [ ] Tag the finished ROS 1 version in git (for example `poc-ros1`). Its results become
+     the target the ROS 2 version must match.
+
+The trained detection model (Phase 9's stretch goal) is optional for the PoC.
+
+### Then: migrate the stack to ROS 2
+
+The robot we've ordered is the new ROS 2 version of the JetHexa: Ubuntu 22.04 and ROS 2
+Humble (section 8). Once the PoC is complete, the whole stack moves from ROS 1 Melodic to
+ROS 2. The design carries over; the ROS plumbing is rewritten.
+
+1. **Set up a ROS 2 development environment.** An Ubuntu 22.04 arm64 VM (or Docker) on
+   the Mac with ROS 2 Humble, with more memory than today's VM, because Gazebo, Nav2 and
+   slam_toolbox together need more.
+2. **Get to know the real robot** when it arrives. Answer the "to find out" list in
+   section 8: drive and sensor topics, Gazebo version, walking speed, the startup service,
+   Wi-Fi range.
+3. **Simulation.** Build Hiwonder's simulation packages in the new VM, and move our
+   crawlspace world and its answer key into it. Match the simulated sensors to the RPLIDAR
+   C1 and the Aurora930 Pro.
+4. **Port our packages,** next to the vendor's rather than editing them (section 7):
+   - mapping and navigation: switch to their slam_toolbox, AMCL and Nav2 setup, tuned for
+     crawlspaces;
+   - the detector and sign mapper;
+   - moisture mapping;
+   - the coverage planner (unchanged) and the inspector (reworked for Nav2);
+   - the phone page.
+5. **Match the ROS 1 results.** Run the same tests in the ROS 2 simulation, scored against
+   the same answer key, until they match the tagged ROS 1 version.
+6. **Move to the real robot:**
+   - choose, mount and connect a moisture sensor;
+   - test in a real crawlspace;
+   - train a detection model on real images;
+   - database or cloud storage, and the report format for customers.

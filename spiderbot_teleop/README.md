@@ -38,9 +38,14 @@ The switch follows the inspection: it goes back to Manual by itself when the ins
 finishes or stops on an error, or if something else drives the robot (a Foxglove Teleop
 panel pauses it too). Switching to Auto again carries on from where it left off.
 
+The robot only starts inspecting when you switch to Auto. Until then it stands still and
+scans, and the header says **"Standing by: waiting for ..."** (navigation, the floor plan,
+its position) and then **"Standing by, scanning"**, with Auto outlined in green once it
+can set off straight away.
+
 The header shows the connection, the live moisture probe reading, the number of confirmed
-pest signs (and how many are high risk), the inspection's progress (what it's doing, and
-how much of the walls and floor the camera has seen), and notices: each newly confirmed
+pest signs (and how many are high risk), the inspection's progress (standing by, or what
+it's doing, and how much of the walls and floor the camera has seen), and notices: each newly confirmed
 sign is announced, and save confirmations. The readout on the right shows what the robot
 is being told to do, whether you or Auto is driving.
 

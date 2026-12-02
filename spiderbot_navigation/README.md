@@ -10,6 +10,20 @@ rosservice call /inspection/start    # same as switching the phone page to Auto
 rosservice call /inspection/pause    # same as switching it back to Manual
 ```
 
+## Before Auto: standing by
+
+The robot never starts an inspection by itself. From launch until Auto is switched on it
+stands still while mapping, the detector and the moisture probe keep working:
+
+- pest signs the camera sees are still confirmed and announced on the phone;
+- what the camera sees counts as covered, so the first route leaves it out;
+- you can drive it by hand meanwhile; that doesn't start the inspection either.
+
+The phone's header says **"Standing by: waiting for ..."** (navigation, the floor plan,
+its position) until Auto could set off straight away. Then it says **"Standing by,
+scanning. Switch to Auto to start the inspection."** and the Auto button is outlined in
+green. Switching to Auto before then is fine: the inspection waits for whatever is missing.
+
 ## What Auto does
 
 1. **Plans a route from the live floor plan.** The robot doesn't know the crawlspace in
@@ -71,7 +85,7 @@ simulation spawns it), because the map frame is its start pose. Anything more th
 | Name | Type | |
 |---|---|---|
 | `/inspection/start`, `/inspection/pause` | `std_srvs/Trigger` | Start or resume / pause (the phone's Manual \| Auto switch) |
-| `/inspection/status` | `std_msgs/String` | JSON: `state` (idle, starting, planning, inspecting, checking, found, probing, recovering, returning, saving, done, paused, stopped), `auto` (running), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
+| `/inspection/status` | `std_msgs/String` | JSON: `state` (standby, starting, planning, inspecting, checking, found, probing, recovering, returning, saving, done, paused, stopped), `auto` (running), `ready` (navigation, the floor plan and the robot's position are all there, so Auto can set off at once), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
 | `/inspection/route` | `visualization_msgs/MarkerArray` | Spots still to visit (arrows: where to stand, which way to look) and the order (line), map frame |
 | `/inspection/coverage` | `nav_msgs/OccupancyGrid` | What the camera has seen: 30 = floor, 90 = wall (Foxglove Color mode **Costmap**) |
 | `/teleop/cmd_vel` | `geometry_msgs/Twist` | Manual driving in (always wins) |

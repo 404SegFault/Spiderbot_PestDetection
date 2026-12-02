@@ -80,6 +80,8 @@
                  background: transparent; color: var(--muted); }
   #mode #manual[aria-checked="true"] { background: var(--button-pressed); color: var(--text); }
   #mode #auto[aria-checked="true"] { background: var(--ok); color: #0b1a10; }
+  /* Standing by and ready: Auto is what starts the inspection */
+  body.ready #mode #auto[aria-checked="false"] { box-shadow: inset 0 0 0 2px var(--ok); color: var(--ok); }
   /* In Auto the robot drives itself: the manual controls are greyed out (STOP always works) */
   body.auto #pad button, body.auto #buttons [data-key], body.auto #speed { opacity: 0.3; }
   #stop { grid-column: 1 / 3; min-height: 64px; background: var(--stop); font-size: 20px; font-weight: 700; }
@@ -120,7 +122,9 @@
 <script>
 // Talks to rosbridge directly (plain JSON over a WebSocket, no library): shows the robot's
 // compressed camera and switches between two modes:
-//   Manual: publishes geometry_msgs/Twist on /teleop/cmd_vel while a movement button is held;
+//   Manual: publishes geometry_msgs/Twist on /teleop/cmd_vel while a movement button is held.
+//           Until Auto is switched on, the robot stands by (still, mapping and watching for
+//           pest signs) and the header says whether it's ready to start;
 //   Auto:   the autonomous inspection drives (/inspection/start); the movement buttons are
 //           greyed out. Switching back to Manual pauses it (/inspection/pause).
 // STOP always works: it sends stop commands, which also pause the inspection (manual commands
@@ -244,8 +248,11 @@ function showStatus(status) {
     text += ` · walls ${Math.round(status.walls * 100)}% floor ${Math.round(status.floor * 100)}%`;
   }
   pill.textContent = text;
-  pill.className = "pill" + (status.auto ? " ok" : status.state === "paused" || status.state === "stopped" ? " warn" : "");
-  pill.hidden = status.state === "idle";
+  const standingBy = status.state === "standby";
+  pill.className = "pill" + (status.auto || (standingBy && status.ready) ? " ok"
+    : status.state === "paused" || status.state === "stopped" ? " warn" : "");
+  pill.hidden = !text;
+  document.body.classList.toggle("ready", standingBy && !!status.ready);
 }
 
 function setMode(next) {
