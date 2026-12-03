@@ -45,22 +45,36 @@ roslaunch spiderbot_teleop web_teleop.launch
 
 ## Phone
 
-Mac (prints `<mac-ip>`):
-
-```bash
-ipconfig getifaddr en0
-```
-
 Mac, separate terminal, keep open:
 
 ```bash
-ssh -L 0.0.0.0:8080:localhost:8080 -L 0.0.0.0:9091:localhost:9091 <user>@<vm-ip>
+ssh -g -L 8080:localhost:8080 -L 9091:localhost:9091 <user>@<vm-ip>
+```
+
+Mac (prints `<mac-ip>`, then `<mac-name>`):
+
+```bash
+ipconfig getifaddr en0
+scutil --get LocalHostName
 ```
 
 Phone:
 
 ```
 http://<mac-ip>:8080/
+http://<mac-name>.local:8080/
+```
+
+Won't load on the phone (work/campus Wi-Fi): phone hotspot on, Mac joins it, then on the phone `http://<mac-name>.local:8080/`. If that won't open, Mac (prints `<mac-ipv6>`):
+
+```bash
+ifconfig en0 | awk '/inet6 2/ && /secured/ && !/temporary/ {print $2; exit}'
+```
+
+Phone:
+
+```
+http://[<mac-ipv6>]:8080/
 ```
 
 ## Foxglove (Mac)
@@ -81,9 +95,9 @@ ws://localhost:9090
 
 ## Start the inspection (phone)
 
-The robot stands still and scans until you start it. Wait for the header to say
-"Standing by, scanning", then switch **Manual | Auto** to **Auto**. **Manual** or
-**STOP** pauses it; **Auto** carries on.
+The robot stands still and scans until you start it. Wait for the button to say "ready",
+then tap **Start inspection**. **Take over** or **STOP** pauses it and brings up the drive
+buttons; **Resume inspection** carries on.
 
 ## Session 3: terminal instead of the phone (VM, optional)
 

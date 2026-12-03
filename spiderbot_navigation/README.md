@@ -1,18 +1,18 @@
 # spiderbot_navigation
 
-Autonomous inspection: switch the phone page to **Auto** and the Spiderbot inspects the
-crawlspace by itself, then walks back to the entrance and saves the report. Manual
-driving always overrides it. `crawlspace.launch` in `spiderbot_gazebo` starts all of this
+Autonomous inspection: tap **Start inspection** on the phone page and the Spiderbot
+inspects the crawlspace by itself, then walks back to the entrance and saves the report.
+Manual driving always overrides it (**Take over** on the phone). `crawlspace.launch` in `spiderbot_gazebo` starts all of this
 by default (`navigation:=false` turns it off; manual driving still works).
 
 ```bash
-rosservice call /inspection/start    # same as switching the phone page to Auto
-rosservice call /inspection/pause    # same as switching it back to Manual
+rosservice call /inspection/start    # same as Start inspection / Resume inspection on the phone
+rosservice call /inspection/pause    # same as Take over
 ```
 
-## Before Auto: standing by
+## Before it starts: standing by
 
-The robot never starts an inspection by itself. From launch until Auto is switched on it
+The robot never starts an inspection by itself. From launch until Start inspection it
 stands still while mapping, the detector and the moisture probe keep working:
 
 - pest signs the camera sees are still confirmed and announced on the phone;
@@ -20,15 +20,15 @@ stands still while mapping, the detector and the moisture probe keep working:
 - you can drive it by hand meanwhile; that doesn't start the inspection either.
 
 The phone's header says **"Standing by: waiting for ..."** (navigation, the floor plan,
-its position) until Auto could set off straight away. Then it says **"Standing by,
-scanning. Switch to Auto to start the inspection."** and the Auto button is outlined in
-green. Switching to Auto before then is fine: the inspection waits for whatever is missing.
+its position) until the inspection could set off straight away. Then it says **"Standing
+by, scanning. Tap Start inspection to begin."** and the button says "ready". Starting
+before then is fine: the inspection waits for whatever is missing.
 
-## What Auto does
+## What the inspection does
 
 1. **Plans a route from the live floor plan.** The robot doesn't know the crawlspace in
-   advance; it uses gmapping's `/map` as it is when Auto is pressed. The planner
-   (`src/spiderbot_navigation/coverage.py`) works out what the camera has to see:
+   advance; it uses gmapping's `/map` as it is when the inspection starts. The planner
+   (`spiderbot_navigation.planning`) works out what the camera has to see:
    - every wall, pier and post (termite tubes), from 0.7-1.6 m away, because tubes need
      real depth and the depth camera starts at 0.6 m;
    - the floor along their base (rodents run along walls, so droppings and burrows
@@ -59,19 +59,18 @@ green. Switching to Auto before then is fine: the inspection waits for whatever 
 4. **Walks back to the entrance** and saves the report (`/pest_detection/save_report`).
 
 What the camera has seen is tracked from the robot's actual pose the whole time, manual
-driving included. If you drive somewhere first, Auto skips it.
+driving included. If you drive somewhere first, the inspection skips it.
 
 ### Manual override
 
 Velocity commands from the phone page and Foxglove's Teleop panel go on `/teleop/cmd_vel`;
 move_base's (and the inspector's own, when it backs away from an obstacle) go on `/nav/cmd_vel`. `twist_mux` (`launch/cmd_mux.launch`) forwards the
 manual ones to `/cmd_vel` whenever there are any, and navigation's otherwise.
-The phone page's **Manual | Auto** switch calls `/inspection/pause` and `/inspection/start`
-(and greys out its drive buttons in Auto). As a backstop the inspector also watches
+The phone page's **Take over** calls `/inspection/pause` and shows its drive buttons;
+**Resume inspection** calls `/inspection/start`. As a backstop the inspector also watches
 `/teleop/cmd_vel`: any manual command, including the phone's STOP, pauses the inspection
-and cancels move_base goals, including goals set from Foxglove. Switching to **Auto**
-again resumes, replanning from where the robot is now. Auto after a finished inspection
-starts a new one.
+and cancels move_base goals, including goals set from Foxglove. Resuming replans from
+where the robot is now. Starting after a finished inspection starts a new one.
 
 ### Staying inside
 
@@ -84,8 +83,8 @@ simulation spawns it), because the map frame is its start pose. Anything more th
 
 | Name | Type | |
 |---|---|---|
-| `/inspection/start`, `/inspection/pause` | `std_srvs/Trigger` | Start or resume / pause (the phone's Manual \| Auto switch) |
-| `/inspection/status` | `std_msgs/String` | JSON: `state` (standby, starting, planning, inspecting, checking, found, probing, recovering, returning, saving, done, paused, stopped), `auto` (running), `ready` (navigation, the floor plan and the robot's position are all there, so Auto can set off at once), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
+| `/inspection/start`, `/inspection/pause` | `std_srvs/Trigger` | Start or resume / pause (the phone's Start inspection and Take over) |
+| `/inspection/status` | `std_msgs/String` | JSON: `state` (standby, starting, planning, inspecting, checking, found, probing, recovering, returning, saving, done, paused, stopped), `auto` (running), `ready` (navigation, the floor plan and the robot's position are all there, so the inspection can set off at once), `text` (what the phone shows), `walls`/`floor` (fraction seen, 0-1), `spot`/`spots` |
 | `/inspection/route` | `visualization_msgs/MarkerArray` | Spots still to visit (arrows: where to stand, which way to look) and the order (line), map frame |
 | `/inspection/coverage` | `nav_msgs/OccupancyGrid` | What the camera has seen: 30 = floor, 90 = wall (Foxglove Color mode **Costmap**) |
 | `/teleop/cmd_vel` | `geometry_msgs/Twist` | Manual driving in (always wins) |
@@ -95,6 +94,41 @@ simulation spawns it), because the map frame is its start pose. Anything more th
 
 move_base also publishes its plan (`/move_base/GlobalPlanner/plan`) and costmaps
 (`/move_base/global_costmap/costmap`, `/move_base/local_costmap/costmap`) for Foxglove.
+
+## The code
+
+Python has no header files, so the package is laid out the way C++ code splits into
+classes: one class per file, grouped into two subpackages, each with an `__init__.py`
+that lists its classes and says what each is for. The node script itself is a few lines.
+
+```
+scripts/inspector.py                the node: starts InspectorNode
+src/spiderbot_navigation/
+  planning/                         route planning; no ROS, numpy only (testable off the robot)
+    params.py        Params           the planner's settings
+    grid.py          Grid             the floor plan on the planning grid; what the camera sees from where
+    spot.py          Spot             a place to stand and a direction to look
+    plan.py          Plan             choosing spots (set cover) and ordering them (route)
+    coverage.py      Coverage         what the camera has seen
+  inspection/                       the node's parts (rospy)
+    node.py          InspectorNode    builds the parts; start/pause services, manual override, status
+    control.py       Control          start and pause, and what the inspection is doing
+    inspection_run.py InspectionRun   one inspection: plan, walk, probe, return, save
+    navigator.py     Navigator        walking to map poses with move_base
+    recovery.py      Recovery         backing away when move_base gives up
+    sign_watcher.py  SignWatcher      possible and confirmed pest signs
+    sign_check.py    SignCheck        stopping to confirm a possible sign
+    tube_prober.py   TubeProber       probing beside termite tubes
+    coverage_tracker.py CoverageTracker the planning grid from /map; what the camera has seen
+    localizer.py     Localizer        poses from TF
+    route_display.py RouteDisplay     the route for Foxglove
+    geometry.py      (functions)      yaw and quaternion helpers
+```
+
+Each part gets the parts it uses passed into its constructor (`InspectorNode` builds them
+all), so nothing reaches into another class's insides. The inspection runs in its own
+thread; the operator's pause reaches it through `Control`, which it checks at least every
+0.1 s.
 
 ## Settings
 
@@ -146,6 +180,14 @@ the robot backed away, retried and carried on. Detection found 10 of 10 but repo
 mud-smear decoy as a tube (see the plan's known issues). A run of the committed code from
 before the recovery also finished, but move_base gave up on the final turn at the
 entrance and the report was saved without it.
+
+After the code was split into one class per file (2026-12-03), the planner gave identical
+routes to the old one on the saved 2026-11-24 map, and a full run finished with **10 of
+10** signs and **no false alarms**. The phone page drove that run in a headless browser:
+Drive manually while standing by, Start inspection, Take over, driving by hand, STOP,
+Resume, Space as STOP, Resume, and a page reload mid-run. move_base gave up twice and the
+robot backed away both times. It took about 30 minutes, but the Mac was overloaded (load
+average about 28 on 8 cores), so that time isn't comparable with the runs above.
 
 ## On the real robot
 

@@ -1,0 +1,90 @@
+/* Spiderbot phone page. Two views, switched by classes on <body> (set in js/inspection.js):
+     (default)       Start inspection is the main control; the camera gets the space;
+     body.driving    after Take over or Drive manually: the drive buttons are shown;
+     body.running    the inspection is driving: the main control is Take over. */
+:root {
+  --bg: #111418;
+  --panel: #1b2027;
+  --button: #2a313b;
+  --button-pressed: #3d7bd9;
+  --text: #e8ecf1;
+  --muted: #8a94a3;
+  --stop: #d93d3d;
+  --ok: #3dbd6b;
+  --warn: #d9a23d;
+  /* Button sizes shrink with the screen so both control groups fit side by side in portrait */
+  --cell: min(68px, 15.5vw);
+  --side: min(76px, 19vw);
+  --wide: min(116px, 24vw);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 15px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  display: grid; gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+           max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "top top" "cam btn";
+  user-select: none; -webkit-user-select: none; touch-action: none; overflow: hidden;
+}
+body.driving { grid-template-columns: auto 1fr auto; grid-template-areas: "top top top" "pad cam btn"; }
+@media (orientation: portrait) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; grid-template-areas: "top" "cam" "btn"; }
+  body.driving { grid-template-columns: 1fr 1fr; grid-template-areas: "top top" "cam cam" "pad btn"; }
+}
+
+header { grid-area: top; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0 6px 0 0; }
+.pill { padding: 3px 10px; border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 13px; }
+.pill.ok { color: var(--ok); }
+.pill.warn { color: var(--warn); }
+#readout { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+
+#cam { grid-area: cam; background: #000; border-radius: 12px; overflow: hidden; position: relative; min-height: 0;
+       display: flex; align-items: center; justify-content: center; }
+#cam img { width: 100%; height: 100%; object-fit: contain; display: none; }
+#cam span { color: var(--muted); }
+#cam #viewlabel { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: 999px;
+                  background: rgba(0, 0, 0, 0.6); color: var(--text); font-size: 12px; }
+
+button {
+  font: inherit; color: var(--text); background: var(--button); border: 0; border-radius: 14px;
+  min-width: 0; min-height: 52px; font-size: 24px; touch-action: none;
+}
+button.held { background: var(--button-pressed); }
+button small { display: block; font-size: 12px; color: var(--muted); }
+button.held small { color: var(--text); }
+
+#pad { grid-area: pad; display: grid; grid-template-columns: repeat(3, var(--cell)); grid-template-rows: repeat(3, var(--cell));
+       gap: 6px; align-self: center; justify-self: start; }
+#pad [data-key="fwd"] { grid-area: 1 / 2; }
+#pad [data-key="left"] { grid-area: 2 / 1; }
+#pad [data-key="right"] { grid-area: 2 / 3; }
+#pad [data-key="back"] { grid-area: 3 / 2; }
+
+#buttons { grid-area: btn; display: grid; grid-template-columns: var(--wide) var(--wide); gap: 8px;
+           align-self: center; justify-self: end; }
+body.driving #buttons { grid-template-columns: var(--side) var(--side); }
+@media (orientation: portrait) {
+  body:not(.driving) #buttons { grid-template-columns: 1fr 1fr; justify-self: stretch; }
+}
+#buttons [data-key] { min-height: var(--cell); }
+#buttons button { font-size: 18px; }
+#speed, #save, #drive { min-height: 52px; font-size: 16px; }
+
+/* The main control: green to start or resume, blue to take over while it's driving */
+#primary { grid-column: 1 / 3; min-height: 72px; font-size: 19px; font-weight: 700; background: var(--ok); color: #0b1a10; }
+#primary small { color: #0b1a10; opacity: 0.75; font-weight: 400; }
+body.driving #primary { min-height: 56px; font-size: 17px; }
+body.running #primary { background: var(--button-pressed); color: var(--text); }
+body.running #primary small { color: var(--text); }
+
+/* Only what applies to the current view is shown */
+body:not(.driving) #pad, body:not(.driving) #buttons .manual { display: none; }
+body.running #drive, body.driving #drive { display: none; }
+body.running #save { grid-column: 1 / 3; }
+
+#stop { grid-column: 1 / 3; min-height: 64px; background: var(--stop); font-size: 20px; font-weight: 700; }

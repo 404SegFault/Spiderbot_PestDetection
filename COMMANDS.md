@@ -108,38 +108,56 @@ priority over the autonomous inspection. The robot walks over the bumps, stops b
 direction of travel; back up or turn away to get going again.
 
 **From a phone:** open `http://<vm-ip>:8080/` in the phone's browser. The phone must be on
-the same network as the VM and able to reach its address. The page opens in **Manual**
-(the **Manual | Auto** switch above the right-hand buttons; Auto is section 5). Hold the
-arrows to walk and turn, **side** to sidestep, **Speed** for slow/fast, **STOP** to stop.
-Landscape works best.
+the same network as the VM and able to reach its address. The page opens with **Start
+inspection** as its main control (section 5). To drive by hand, tap **Drive manually** (or
+**Take over** while it's inspecting): the drive buttons appear. Hold the arrows to walk and
+turn, **side** to sidestep, **Speed** for slow/fast, **STOP** to stop. Landscape works best.
 
 If the phone can't reach the VM directly (for example the VM is on the Mac's private
 "shared" network), forward the page's two ports through the Mac instead. Open one SSH session like
 this and keep it open:
 
 ```bash
-ssh -L 0.0.0.0:8080:localhost:8080 -L 0.0.0.0:9091:localhost:9091 <user>@<vm-ip>
+ssh -g -L 8080:localhost:8080 -L 9091:localhost:9091 <user>@<vm-ip>
 ```
 
-Then open `http://<mac-ip>:8080/` on the phone; `ipconfig getifaddr en0` on the Mac
-prints `<mac-ip>`. Allow incoming connections if macOS asks.
+(`-g` lets other devices use the forwards, over both IPv4 and IPv6.) Then open
+`http://<mac-ip>:8080/` on the phone; `ipconfig getifaddr en0` on the Mac prints `<mac-ip>`.
+`http://<mac-name>.local:8080/` also works on most home networks; `scutil --get LocalHostName`
+prints `<mac-name>`. Allow incoming connections if macOS asks.
+
+Work, campus and guest Wi-Fi often stop devices on it from reaching each other (client
+isolation), so the page loads on the Mac but not on the phone. Use the phone's hotspot
+instead: turn it on and join it from the Mac; the SSH session keeps working. Many phone
+hotspots only hand out IPv6, so `ipconfig getifaddr en0` prints nothing (the Mac shows
+`192.0.0.2`, which the phone can't use). Open `http://<mac-name>.local:8080/` on the phone,
+or the Mac's IPv6 address in brackets, `http://[<mac-ipv6>]:8080/`, where this prints
+`<mac-ipv6>`:
+
+```bash
+ifconfig en0 | awk '/inet6 2/ && /secured/ && !/temporary/ {print $2; exit}'
+```
+
+For a fix that works on any network, install Tailscale on the Mac and the phone and open
+`http://<mac-tailscale-ip>:8080/`.
 
 **From a computer:** the same page works in any browser, with the keyboard too (arrows or
-WASD, Q/E to sidestep, Space to stop). Or use Foxglove's **Teleop** panel on topic
+WASD, Q/E to sidestep, Space to stop; a drive key brings up the drive buttons when it
+isn't inspecting). Or use Foxglove's **Teleop** panel on topic
 `/teleop/cmd_vel` with its publish rate set to 10 Hz; at lower rates the robot stops between
 messages.
 
-## 5. Autonomous inspection (Auto)
+## 5. Autonomous inspection
 
 **The robot doesn't start by itself.** After launch it stands still and scans: mapping,
 pest detection and the moisture probe run, but it doesn't walk. The phone's header says
 **"Standing by: waiting for ..."** until navigation, the floor plan and its position are
-all there, then **"Standing by, scanning. Switch to Auto to start the inspection."** (Auto
-gets a green outline). Signs it sees while standing by are announced as usual, and what
+all there, then **"Standing by, scanning. Tap Start inspection to begin."** (the button
+says "ready"). Signs it sees while standing by are announced as usual, and what
 the camera has already seen is left out of the route.
 
-The phone page has a **Manual | Auto** switch. Switch it to **Auto** (or run
-`rosservice call /inspection/start`) and the robot inspects the crawlspace by itself:
+Tap **Start inspection** on the phone (or run `rosservice call /inspection/start`) and the
+robot inspects the crawlspace by itself:
 
 1. It plans a route from the floor plan built so far: spots to stand at and directions to
    face, so that the camera sees every wall and pier from 0.7-1.6 m and the floor along
@@ -154,13 +172,13 @@ The phone page has a **Manual | Auto** switch. Switch it to **Auto** (or run
 A full inspection of the simulated crawlspace takes about 12-13 minutes and about 60 m of walking.
 
 The header shows what it's doing and how much of the walls and floor the camera has seen.
-In Auto the drive buttons are greyed out; when the inspection finishes the switch goes back
-to **Manual** by itself.
+While it inspects, the drive buttons are hidden and the main button says **Take over**.
+When it finishes, the main button says **Start new inspection**.
 
-**You can always take over.** Switching to **Manual** pauses the inspection and the drive
-buttons work again. **STOP** always works: it stops the robot, pauses the inspection and
-switches to Manual. Switch back to **Auto** to carry on from where the robot is; it skips
-whatever the camera saw while you drove. Auto after a finished inspection starts a new one.
+**You can always take over.** **Take over** pauses the inspection and brings up the drive
+buttons. **STOP** always works: it stops the robot, pauses the inspection and brings up
+the drive buttons too. **Resume inspection** carries on from where the robot is; it skips
+whatever the camera saw while you drove.
 
 The robot must start just inside the access opening facing in (where the simulation
 spawns it): it treats anything more than 0.8 m behind its start as outside the crawlspace.
@@ -175,7 +193,7 @@ Details and settings: `spiderbot_navigation/README.md`.
 ## 6. Inspect: maps, moisture and pest signs
 
 Mapping and pest detection run automatically with the simulation. Drive around (or let
-Auto do it) and:
+the inspection do it) and:
 
 - **gmapping** builds the floor plan from the lidar;
 - the **moisture probe** under the robot's nose fills in a moisture map where it walks;
@@ -225,7 +243,7 @@ the Mac: `scp -r <user>@<vm-ip>:spiderbot_maps ~/Desktop/`
        Turn it off to see the measured map.
      - `/pest_detection/signs`: confirmed pest signs: a disc (red = high risk, orange =
        medium) with a label naming the sign, its risk and the soil moisture.
-     - `/inspection/route`: during Auto, the spots still to visit (arrows show which way the
+     - `/inspection/route`: during an inspection, the spots still to visit (arrows show which way the
        robot will look) joined in visiting order.
      - `/inspection/coverage`: what the camera has seen. Set **Color mode** to **Costmap**
        (blue = floor, red = walls). Turn `/moisture_map` off to see it clearly.
@@ -311,12 +329,14 @@ rosclean purge -y     # deletes old ROS logs; run when it warns the log folder i
 | No camera images | Gazebo wasn't started under `xvfb-run`. Restart session 1 with the command in section 3. |
 | `ALSA lib ... error` lines from Gazebo | Harmless: the VM has no sound card. |
 | The robot won't walk forward | Its lidar sees something within 0.3 m in that direction (safety stop). Back up or turn away. |
-| Phone: "Auto isn't available" | Navigation isn't running: relaunch session 1 without `navigation:=false` (and with mapping). |
+| Phone: the page won't load, but `http://<mac-ip>:8080/` works on the Mac | The Wi-Fi keeps devices apart (common on work, campus and guest networks), or the phone isn't on it (cellular, VPN, another network). Use the phone's hotspot or Tailscale (section 4). |
+| `ipconfig getifaddr en0` prints nothing on a phone hotspot | The hotspot is IPv6-only. Start the SSH forward with `-g` and open `http://<mac-name>.local:8080/` or `http://[<mac-ipv6>]:8080/` (section 4). |
+| Phone: "Can't start: is navigation running?" | Navigation isn't running: relaunch session 1 without `navigation:=false` (and with mapping). |
 | Phone stays on "Standing by: waiting for ..." | It names what's missing. **Navigation**: move_base hasn't started (look for its errors in session 1). **The floor plan**: gmapping has no map yet (check `rostopic hz /scan`). **Its position**: no TF from `map` to `base_footprint`. Usually it's only Gazebo still starting; give it a minute. |
-| The switch jumps back to Manual with "Paused: manual driving took over" | Something else is publishing on `/teleop/cmd_vel` (a Foxglove Teleop panel, a leftover `rostopic pub`, another phone in Manual). `rostopic info /teleop/cmd_vel` lists the publishers. |
-| Auto stops for a moment by itself | It's checking a possible pest sign (the header says so); it carries on once the sign is confirmed or after 4 s. |
+| The inspection pauses with "Paused: you took over" without you touching anything | Something else is publishing on `/teleop/cmd_vel` (a Foxglove Teleop panel, a leftover `rostopic pub`, another phone driving). `rostopic info /teleop/cmd_vel` lists the publishers. |
+| The inspection stops for a moment by itself | It's checking a possible pest sign (the header says so); it carries on once the sign is confirmed or after 4 s. |
 | "Auto: stuck, backing away from an obstacle" | Normal: move_base gave up (the robot got too close to something to plan a way out or turn), so it steps away from whatever is closest and tries again. move_base's own "Failed to get a plan" and "Rotation cmd in collision" messages in session 1 go with this. |
-| "Auto stopped: navigation keeps failing" | Four spots in a row couldn't be reached, even after backing away. Drive the robot back into open space and switch to Auto to carry on. |
+| "Auto stopped: navigation keeps failing" | Four spots in a row couldn't be reached, even after backing away. The drive buttons come up: drive the robot back into open space and tap **Resume inspection**. |
 | Phone page says "no connection to ws://...:9091" | Session 2 must be `web_teleop.launch` and still running. If the phone can't reach the VM, use the port forwarding in section 4 (ports 8080 and 9091). |
 | Foxglove: "WebSocket error" / "Check that the WebSocket server at ... is reachable" (without "rosbridge") | The connection type is **Foxglove WebSocket**. Open the connection again and choose **Rosbridge**. |
 | Session 2 prints `'Clock' object has no attribute '_buff'` over and over | An old `web_teleop.launch` without the `/clock` filter. Pull the latest code and restart session 2. |

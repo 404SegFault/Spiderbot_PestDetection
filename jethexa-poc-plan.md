@@ -1,6 +1,6 @@
 # Spiderbot Pest Detection: Proof-of-Concept Plan
 
-*Updated 2026-12-01. This replaces the original plan of 2026-09-26, whose phases 0-3 are
+*Updated 2026-12-03. This replaces the original plan of 2026-09-26, whose phases 0-3 are
 done (section 3). What to do next, in order: [section 9](#9-next-steps). How to run
 everything: [COMMANDS.md](COMMANDS.md).*
 
@@ -69,7 +69,7 @@ The whole PoC runs in simulation.
 |---|---|---|
 | `spiderbot_description` | Stand-in 18-joint robot model with lidar and depth camera. Dimensions are estimates. | |
 | `spiderbot_gazebo` | The crawlspace world, simulated walking, sensors, a simulated moisture probe, odometry with realistic drift, and the answer key | |
-| `spiderbot_teleop` | Phone page: live camera, Manual / Auto switch, inspection progress, sign announcements, Save report | All page controls checked in a browser |
+| `spiderbot_teleop` | Phone page: live camera, **Start inspection** as the main control with **Take over** for manual driving, inspection progress, sign announcements, Save report | All page controls checked in a browser against the simulation |
 | `spiderbot_mapping` | gmapping floor plan, moisture map, saving maps | SLAM ended 0.06 m from the true position (odometry alone: 0.36 m). 98% of mapped wall cells within 5 cm of a real wall. Moisture within 1.8 points. |
 | `pest_detector` | Finds tubes, droppings and burrows. Confirms a sign after 3 sightings, rates its risk using moisture, and writes a report scored against the answer key. | 10 of 10 detectable signs found, no false alarms, all 3 decoys ignored |
 | `spiderbot_navigation` | Autonomous inspection: plans where the camera must look, drives there with move_base, stops for signs, probes tubes, returns and saves the report. Manual driving always overrides it. | One button press, nothing mapped beforehand: 12.8 min, 63 m walked, 98% of walls and 96% of floor seen, 10 of 10 signs |
@@ -107,8 +107,9 @@ Foxglove ◀──▶ rosbridge (port 9090); phone page ◀──▶ its own ros
 ```
 
 The behaviour lives in plain Python modules with no ROS dependency, which makes it
-easier to port: `coverage.py` (route planning) and `rules.py` (detection). The ROS nodes
-around them are thin.
+easier to port: `spiderbot_navigation.planning` (route planning) and `rules.py`
+(detection). The ROS nodes around them are thin. The inspector and the phone page keep
+one class per file (2026-12-03); each package's README lists them.
 
 ## 5. Remaining PoC work
 
@@ -116,9 +117,11 @@ around them are thin.
 - **Stand by until started.** Done 2026-12-01: after launch the robot stands still and
   scans (mapping, detection and the moisture probe run) until it's started from the phone
   or the same page on a computer. The phone says what it's waiting for, then "Standing by,
-  scanning", with Auto outlined.
-- **Phone.** **Start inspection** becomes the main control. Manual driving moves behind a
-  "Take over" control, and STOP stays visible at all times.
+  scanning".
+- **Phone.** Done 2026-12-03: **Start inspection** is the main control (**Resume
+  inspection** after a pause, **Start new inspection** after one finishes). While it
+  inspects, the drive buttons are hidden and the main control is **Take over**, which
+  pauses it and brings them up. STOP is always visible.
 - **Fix "navigation keeps failing".** Started 2026-11-24: when move_base gives up, the
   robot backs away from the nearest obstacle, clears the costmaps, retries once, and skips
   the spot if that fails too. Still to do: if it's still stuck, tell the phone and wait for
@@ -312,14 +315,20 @@ ROS 2.
    - [ ] Keep inspecting, and save the report, if the phone disconnects. Nothing on the
      robot depends on the phone once Auto is on, so this may already work: test it by
      closing the page mid-run.
-   - [ ] Make **Start inspection** the phone's main control, with manual driving behind
-     **Take over** and STOP always visible.
+   - [x] Make **Start inspection** the phone's main control, with manual driving behind
+     **Take over** and STOP always visible (2026-12-03).
    - [ ] Three full inspections in a row on the VM from one button press, with no help.
-2. **Make detection consistent (Phase 9).** Do this before building on top of it: Phase 8
+2. **Tidy the code: one class per file,** so it stays easy to work on through Phases 6-8.
+   - [x] `spiderbot_navigation` (the inspector and the route planner) and the phone page
+     (2026-12-03).
+   - [ ] `pest_detector`: `sign_mapper.py` (285 lines) and `pest_detector_node.py` (210).
+   - [ ] `spiderbot_gazebo`: `generate_crawlspace.py` (570), `sim_walker.py` (306) and
+     `world_markers.py` (169).
+3. **Make detection consistent (Phase 9).** Do this before building on top of it: Phase 8
    compares inspections, so a false alarm would show up as a "new" sign.
    - [ ] Three full autonomous runs, each with all 10 signs found and no false alarms.
    - [ ] Rate termite tubes from the nearest moisture reading.
-3. **Phase 6: Buildings.**
+4. **Phase 6: Buildings.**
    - [ ] Choose or create a building on the phone before starting.
    - [ ] Store each building's reference map, entrance pose and inspections locally.
    - [ ] Save a photo at every spot and of every confirmed sign, tagged with position and
@@ -329,18 +338,18 @@ ROS 2.
    - [ ] Put an account ID and robot ID in every record, and give each inspection a unique
      ID and a finish time.
    - [ ] A first visit saves its result as the building's reference.
-4. **Phase 7: Repeat inspections.**
+5. **Phase 7: Repeat inspections.**
    - [ ] Load the stored map, and locate the robot with AMCL from the stored entrance.
    - [ ] Plan the coverage route on the full known map before setting off.
    - [ ] An unchanged crawlspace gives the same signs, starting from a slightly different
      spot.
-5. **Phase 8: Flag changes.**
+6. **Phase 8: Flag changes.**
    - [ ] Compare with the previous inspection: new and vanished signs, risk changes,
      wetter areas, layout changes.
    - [ ] Show what's new on the phone and in the report.
    - [ ] Build a changed version of the simulated crawlspace, and check that every planted
      change is flagged and nothing else is.
-6. **Final PoC check.**
+7. **Final PoC check.**
    - [ ] Run the whole flow on the VM: a first visit to a new building, then change the
      crawlspace, then a repeat visit that flags every change.
    - [ ] Record measured results against success criteria 6-11 (section 2), and update

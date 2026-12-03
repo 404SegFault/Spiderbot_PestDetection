@@ -18,6 +18,15 @@ except ImportError:  # Python 3
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
+    # The page loads its code as JavaScript modules, which browsers only run if served as JavaScript
+    extensions_map = dict(SimpleHTTPRequestHandler.extensions_map, **{".js": "application/javascript", ".css": "text/css"})
+
+    def end_headers(self):
+        # Make the phone check for a newer copy every time: after a git pull, a cached old
+        # file mixed with new ones would break the page
+        self.send_header("Cache-Control", "no-cache")
+        SimpleHTTPRequestHandler.end_headers(self)  # an old-style class in Python 2: no super()
+
     def log_message(self, *args):
         pass
 
