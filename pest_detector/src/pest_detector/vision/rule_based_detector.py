@@ -1,32 +1,27 @@
-"""Rule-based pest-sign detector: colour and shape rules, tuned on the simulated crawlspace.
-
-It finds three kinds of pest sign in a camera frame:
-
-  termite_mud_tube   thin, vertical, mud-brown lines on walls and piers
-  rodent_droppings   a cluster of small near-black specks on the ground
-  rodent_burrow      a near-black elliptical hole in the ground
-
-It's deliberately simple. Anything with the same detect(bgr_image) -> [Detection]
-interface can replace it, e.g. a trained model, without changing the rest of the
-pipeline. Works with OpenCV 3 (Melodic) and 4.
-"""
-from collections import namedtuple
+"""RuleBasedDetector: colour and shape rules, tuned on the simulated crawlspace."""
+from __future__ import absolute_import, division
 
 import cv2
 import numpy as np
 
-# label: one of LABELS; score: confidence 0-1; box: (x, y, w, h) pixels;
-# point: (u, v) pixel to locate the sign in 3D (on its surface)
-Detection = namedtuple("Detection", "label score box point")
-
-LABELS = ("termite_mud_tube", "rodent_droppings", "rodent_burrow")
+from pest_detector.vision.detector import Detection, Detector
 
 
 def _contours(mask):
     return cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]  # OpenCV 3 and 4
 
 
-class RuleBasedDetector(object):
+class RuleBasedDetector(Detector):
+    """Finds three kinds of pest sign in a camera frame:
+
+      termite_mud_tube   thin, vertical, mud-brown lines on walls and piers
+      rodent_droppings   a cluster of small near-black specks on the ground
+      rodent_burrow      a near-black elliptical hole in the ground
+
+    It's deliberately simple. Anything else with the Detector interface can replace it,
+    e.g. a trained model, without changing the rest of the pipeline. Works with OpenCV 3
+    (Melodic) and 4."""
+
     def __init__(self, dark_value=18, tube_contrast=28, tube_saturation=100, tube_min_height=40,
                  speck_link_px=40, min_specks=4):
         self.dark_value = dark_value  # 0-255: holes and droppings are darker than this; damp dirt isn't

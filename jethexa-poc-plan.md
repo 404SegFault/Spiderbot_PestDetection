@@ -1,6 +1,6 @@
 # Spiderbot Pest Detection: Proof-of-Concept Plan
 
-*Updated 2026-12-03. This replaces the original plan of 2026-09-26, whose phases 0-3 are
+*Updated 2026-12-09. This replaces the original plan of 2026-09-26, whose phases 0-3 are
 done (section 3). What to do next, in order: [section 9](#9-next-steps). How to run
 everything: [COMMANDS.md](COMMANDS.md).*
 
@@ -107,9 +107,11 @@ Foxglove ◀──▶ rosbridge (port 9090); phone page ◀──▶ its own ros
 ```
 
 The behaviour lives in plain Python modules with no ROS dependency, which makes it
-easier to port: `spiderbot_navigation.planning` (route planning) and `rules.py`
-(detection). The ROS nodes around them are thin. The inspector and the phone page keep
-one class per file (2026-12-03); each package's README lists them.
+easier to port: `spiderbot_navigation.planning` (route planning), and
+`pest_detector.vision` and `pest_detector.signs` (detection, confirming signs, risk
+ratings and the report). The ROS nodes around them are thin. The inspector, the phone page
+(2026-12-03) and the detector (2026-12-09) keep one class per file; each package's README
+lists them.
 
 ## 5. Remaining PoC work
 
@@ -321,7 +323,7 @@ ROS 2.
 2. **Tidy the code: one class per file,** so it stays easy to work on through Phases 6-8.
    - [x] `spiderbot_navigation` (the inspector and the route planner) and the phone page
      (2026-12-03).
-   - [ ] `pest_detector`: `sign_mapper.py` (285 lines) and `pest_detector_node.py` (210).
+   - [x] `pest_detector`: the detector and the sign mapper (2026-12-09).
    - [ ] `spiderbot_gazebo`: `generate_crawlspace.py` (570), `sim_walker.py` (306) and
      `world_markers.py` (169).
 3. **Make detection consistent (Phase 9).** Do this before building on top of it: Phase 8
