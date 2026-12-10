@@ -1,10 +1,20 @@
 # gmapping settings for the Spiderbot: 2D lidar SLAM producing /map and TF map -> odom.
 # Tuned for a small space and a slow robot; values not listed are gmapping's defaults.
+#
+# Keep the number of scans gmapping uses down. Every map_update_interval it redraws the
+# whole map from every scan it has used since launch, on the same thread that takes in new
+# scans, and new scans are dropped while it redraws. So each scan it keeps makes every later
+# redraw slower and the gaps between the scans it uses bigger. Measured 2026-12-09 (Docker, VM
+# limits, a full Auto inspection): with a scan every 10 cm / ~6 deg / 2 s even when still and
+# a redraw every 2 s, redraws grew to 2 s by the end of the 12-minute inspection, gmapping used
+# a full core, it skipped up to 60 deg of turning between the scans it used, and it kept
+# redrawing nonstop while parked. With the values below, redraws stayed under 1.2 s, gmapping
+# used at most 36% of a core, and it idles when the robot stands still.
 base_frame: base_footprint
 odom_frame: odom
 map_frame: map
 
-map_update_interval: 2.0   # seconds between /map updates (default 5)
+map_update_interval: 5.0   # seconds between map redraws (gmapping's default)
 delta: 0.05                # map resolution, metres
 xmin: -10.0                # initial map extent, metres (grows if needed)
 ymin: -10.0
@@ -13,11 +23,12 @@ ymax: 10.0
 
 maxRange: 10.0             # beams longer than this are ignored
 maxUrange: 8.0             # usable range for building the map; a crawlspace is under 10 m across
-lskip: 1                   # use every other beam: halves CPU with 720-beam scans
+lskip: 1                   # use every other beam for scan matching: halves CPU with 720-beam scans
 particles: 30
 
-# Update the map every 10 cm or ~6 deg of movement (defaults 1 m / 0.5 rad are too coarse
-# for a robot walking at 0.15 m/s in an 8 x 6 m space), and every 2 s when standing still
-linearUpdate: 0.1
-angularUpdate: 0.1
-temporalUpdate: 2.0
+# Use a scan every 20 cm or ~11 deg of movement (gmapping's defaults, 1 m / 0.5 rad, are too
+# coarse for a robot walking at 0.15 m/s in an 8 x 6 m space). Never just because time has
+# passed (-1): a robot standing still adds nothing to the map, only to the cost of every redraw.
+linearUpdate: 0.2
+angularUpdate: 0.2
+temporalUpdate: -1.0

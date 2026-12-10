@@ -310,8 +310,13 @@ ROS 2.
 1. **Finish Phase 5: Auto first, and reliable.**
    - [x] Stand still and scan after launch until the phone starts the inspection
      (2026-12-01). Check it on the VM.
-   - [ ] Find out why gmapping fell behind in the 2026-11-24 VM run: rerun with the Mac
-     restarted and Foxglove closed, logging Gazebo's real-time factor and gmapping's CPU.
+   - [x] Find out why gmapping fell behind in the 2026-11-24 VM run (2026-12-09). Our
+     settings: every map redraw goes through every scan gmapping has used, blocking new
+     scans, and it used a scan every 10 cm / 6 deg / 2 s even when still and redrew every
+     2 s. In Docker, redraws reached 2 s by the end of an inspection (a full core, up to 60
+     deg skipped between scans). Now 20 cm / 11 deg / never when still / every 5 s: redraws
+     under 1.2 s, at most 36% of a core, idle when parked. Check it on the VM (Foxglove
+     closed, `top -d 5` in a spare session).
    - [ ] When the robot is still stuck after its recovery attempt, tell the phone and wait
      for help instead of stopping the inspection.
    - [ ] Keep inspecting, and save the report, if the phone disconnects. Nothing on the

@@ -43,8 +43,15 @@ Both are in the `map` frame, whose origin is where the robot started.
 ## Settings
 
 gmapping's settings are in [config/gmapping.yaml](config/gmapping.yaml), tuned for a small
-space and a slow robot: 5 cm cells, map updates every 2 s, and a new scan used every 10 cm
-or 6 degrees of movement. The moisture mapper's are private params: `~resolution` (0.1 m),
+space and a slow robot: 5 cm cells, a new scan used every 20 cm or 11 degrees of movement
+(never just because time has passed), and the map redrawn every 5 s.
+
+Keep the number of scans gmapping uses down. Each map redraw goes through every scan used
+since launch and blocks new scans while it runs, so it gets slower as a run goes on. With
+the earlier settings (10 cm / 6 degrees / every 2 s even when still / redraw every 2 s),
+redraws reached 2 s by the end of a 12-minute inspection, gmapping used a full core and
+skipped up to 60 degrees of turning between scans. With the current ones, redraws stay under
+1.2 s and gmapping idles while the robot stands still (measured 2026-12-09). The moisture mapper's are private params: `~resolution` (0.1 m),
 `~radius` each reading covers (0.12 m), `~size` of the map (20 m square), `~save_dir`.
 
 ## How well it works (simulation test)
